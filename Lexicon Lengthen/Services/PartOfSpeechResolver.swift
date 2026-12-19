@@ -29,9 +29,9 @@ actor PartOfSpeechResolver {
         do {
             let (data, _) = try await URLSession.shared.data(from: url)
             let entries = try JSONDecoder().decode([DatamuseEntry].self, from: data)
-            for entry in entries {
+            for entry in entries where entry.word.lowercased() == trimmed {
                 let partOfSpeech = mapTags(entry.tags)
-                let ipa = normalizeIpa(entry.pron?.value)
+                let ipa = entry.pron?.value.flatMap { PhoneticBreakdown(word: trimmed, ipa: $0) }.map { "/\($0.ipa)/" }
                 if partOfSpeech != nil || ipa != nil {
                     let suggestion = WordLookupSuggestion(partOfSpeech: partOfSpeech, ipa: ipa)
                     cache[trimmed] = suggestion
@@ -63,15 +63,6 @@ actor PartOfSpeechResolver {
         return nil
     }
 
-    private func normalizeIpa(_ value: String?) -> String? {
-        guard let value else { return nil }
-        let trimmed = value.trimmingCharacters(in: .whitespacesAndNewlines)
-        guard !trimmed.isEmpty else { return nil }
-        if trimmed.contains("/") {
-            return trimmed
-        }
-        return "/\(trimmed)/"
-    }
 }
 
 struct WordLookupSuggestion: Equatable {
@@ -80,6 +71,7 @@ struct WordLookupSuggestion: Equatable {
 }
 
 private struct DatamuseEntry: Decodable {
+    let word: String
     let tags: [String]?
     let pron: DatamusePronunciation?
 }

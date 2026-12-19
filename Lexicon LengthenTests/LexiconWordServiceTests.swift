@@ -9,6 +9,7 @@ import Testing
 import SwiftData
 @testable import Lexicon_Lengthen
 
+@MainActor
 struct LexiconWordServiceTests {
     @Test func removeFromLexiconKeepsWord() throws {
         let container = try makeContainer()
@@ -28,7 +29,7 @@ struct LexiconWordServiceTests {
         try context.save()
 
         let entries = try context.fetch(FetchDescriptor<UserLexiconEntry>())
-        LexiconWordService.removeFromLexicon(word, entries: entries, in: context)
+        try LexiconWordService.removeFromLexicon(word, entries: entries, in: context)
 
         let remainingEntries = try context.fetch(FetchDescriptor<UserLexiconEntry>())
         #expect(remainingEntries.isEmpty)
@@ -55,7 +56,7 @@ struct LexiconWordServiceTests {
         try context.save()
 
         let entries = try context.fetch(FetchDescriptor<UserLexiconEntry>())
-        LexiconWordService.deleteWord(word, entries: entries, in: context)
+        try LexiconWordService.deleteWord(word, entries: entries, in: context)
 
         let remainingEntries = try context.fetch(FetchDescriptor<UserLexiconEntry>())
         #expect(remainingEntries.isEmpty)
@@ -89,7 +90,7 @@ struct LexiconWordServiceTests {
         try context.save()
 
         let entries = try context.fetch(FetchDescriptor<UserLexiconEntry>())
-        LexiconWordService.removeFromLexicon(noun, entries: entries, in: context)
+        try LexiconWordService.removeFromLexicon(noun, entries: entries, in: context)
 
         let remainingEntries = try context.fetch(FetchDescriptor<UserLexiconEntry>())
         #expect(remainingEntries.count == 1)
@@ -117,7 +118,7 @@ struct LexiconWordServiceTests {
         try context.save()
 
         let entries = try context.fetch(FetchDescriptor<UserLexiconEntry>())
-        LexiconWordService.deleteWord(extra, entries: entries, in: context)
+        try LexiconWordService.deleteWord(extra, entries: entries, in: context)
 
         let remainingEntries = try context.fetch(FetchDescriptor<UserLexiconEntry>())
         #expect(remainingEntries.count == 2)
@@ -127,29 +128,7 @@ struct LexiconWordServiceTests {
     }
 
     private func makeContainer() throws -> ModelContainer {
-        let schema = Schema([
-            Language.self,
-            Spelling.self,
-            Word.self,
-            LexemeGroup.self,
-            Definition.self,
-            AccentDialect.self,
-            Pronunciation.self,
-            Topic.self,
-            WordTopic.self,
-            SentenceTemplate.self,
-            UserProfile.self,
-            DefinitionMastery.self,
-            PronunciationMastery.self,
-            WordReadingMastery.self,
-            WordWritingMastery.self,
-            UserLexiconEntry.self,
-            UserSentence.self,
-            UserTopicPreference.self,
-            UserSubmission.self,
-            AISuggestion.self
-        ])
-
+        let schema = Lexicon_LengthenApp.schema
         let configuration = ModelConfiguration(schema: schema, isStoredInMemoryOnly: true)
         return try ModelContainer(for: schema, configurations: [configuration])
     }

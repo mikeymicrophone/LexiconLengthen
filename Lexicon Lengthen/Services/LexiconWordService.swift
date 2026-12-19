@@ -1,11 +1,3 @@
-//
-//  LexiconWordService.swift
-//  Lexicon Lengthen
-//
-//  Created by Mike Schwab on 1/20/26.
-//
-
-import Foundation
 import SwiftData
 
 enum LexiconWordService {
@@ -14,51 +6,33 @@ enum LexiconWordService {
     }
 
     static func isInLexicon(_ word: Word, entries: [UserLexiconEntry]) -> Bool {
-        entries.contains { entry in
-            entry.word?.persistentModelID == word.persistentModelID
+        entries.contains { $0.word?.id == word.id }
+    }
+
+    static func removeFromLexicon(_ word: Word, entries: [UserLexiconEntry], in context: ModelContext) throws {
+        try context.transaction {
+            removeMembership(of: word, from: entries, in: context)
         }
     }
 
-    static func removeFromLexicon(
-        _ word: Word,
-        entries: [UserLexiconEntry],
-        in context: ModelContext
-    ) {
-        let wordID = word.persistentModelID.storeIdentifier ?? ""
-        for entry in entries {
-            if entry.word?.persistentModelID == word.persistentModelID {
-                context.delete(entry)
-                continue
-            }
-            if !wordID.isEmpty && entry.wordID == wordID {
-                context.delete(entry)
-            }
+    static func deleteWord(_ word: Word, entries: [UserLexiconEntry], in context: ModelContext) throws {
+        try context.transaction {
+            removeMembership(of: word, from: entries, in: context)
+            context.delete(word)
         }
-        try? context.save()
     }
 
-    static func deleteWord(
-        _ word: Word,
-        entries: [UserLexiconEntry],
-        in context: ModelContext
-    ) {
-        removeFromLexicon(word, entries: entries, in: context)
-        context.delete(word)
-        try? context.save()
+    static func addToLexicon(_ word: Word, entries: [UserLexiconEntry], in context: ModelContext) throws {
+        guard !isInLexicon(word, entries: entries) else { return }
+        try context.transaction {
+            context.insert(UserLexiconEntry(word: word))
+        }
     }
 
-    static func addToLexicon(
-        _ word: Word,
-        entries: [UserLexiconEntry],
-        in context: ModelContext
-    ) {
-        if entries.contains(where: { $0.word?.persistentModelID == word.persistentModelID }) {
-            return
+    private static func removeMembership(of word: Word, from entries: [UserLexiconEntry], in context: ModelContext) {
+        // Older entries can share the same wordID. Only the relationship is authoritative.
+        for entry in entries where entry.word?.id == word.id {
+            context.delete(entry)
         }
-
-        let wordID = word.persistentModelID.storeIdentifier ?? ""
-        let entry = UserLexiconEntry(wordID: wordID, word: word)
-        context.insert(entry)
-        try? context.save()
     }
 }

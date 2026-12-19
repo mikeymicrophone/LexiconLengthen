@@ -97,12 +97,9 @@ struct SpacedRepetitionEngine {
             mastery.incorrectCount += 1
         }
 
-        // Award points if mastery level increased
-        if result.newMasteryLevel > mastery.masteryLevel {
-            mastery.pointsEarned += PointsCalculator.pointsForDefinitionMastered(
-                definitionLength: mastery.definitionLength
-            ) / 5 // Partial points per level
-        }
+        // Credit each level once, including the remainder at full mastery.
+        let maximum = PointsCalculator.pointsForDefinitionMastered(mastery: mastery)
+        mastery.pointsEarned = max(mastery.pointsEarned, maximum * result.newMasteryLevel / 5)
     }
 
     // MARK: - Scheduling

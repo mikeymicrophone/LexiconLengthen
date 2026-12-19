@@ -1,85 +1,91 @@
-//
-//  SpellingPracticeView.swift
-//  Lexicon Lengthen
-//
-//  Created by Mike Schwab on 1/18/26.
-//
-
 import SwiftUI
+import SwiftData
 
 struct SpellingPracticeView: View {
     let word: Word
-    let onRecord: (Bool) -> Void
 
     @Environment(\.dismiss) private var dismiss
+    @Environment(\.modelContext) private var modelContext
     @EnvironmentObject private var audioManager: AudioManager
-
+    @FocusState private var typing: Bool
     @State private var attempt = ""
-    @State private var resultMessage: String?
     @State private var isCorrect: Bool?
+    @State private var errorMessage: String?
 
-    private var normalizedWord: String {
-        word.spellingText.trimmingCharacters(in: .whitespacesAndNewlines).lowercased()
-    }
+    private var answer: String { attempt.trimmingCharacters(in: .whitespacesAndNewlines) }
 
     var body: some View {
         NavigationStack {
-            VStack(spacing: 16) {
-                Text("Spell the word you hear")
-                    .font(.headline)
-
-                Button {
-                    audioManager.speakText(word.spellingText)
-                } label: {
-                    Label("Play Word", systemImage: "speaker.wave.2.fill")
-                }
-                .buttonStyle(.borderedProminent)
-
-                Text("Letters: \(max(1, normalizedWord.count))")
-                    .font(.caption)
-                    .foregroundStyle(.secondary)
-
-                TextField("Type the spelling", text: $attempt)
-                    .textInputAutocapitalization(.never)
-                    .autocorrectionDisabled()
-                    .textFieldStyle(.roundedBorder)
-
-                Button("Check") {
-                    evaluateAttempt()
-                }
-                .buttonStyle(.bordered)
-
-                if let resultMessage {
-                    Text(resultMessage)
-                        .font(.subheadline)
-                        .foregroundStyle(isCorrect == true ? .green : .red)
-                }
-
-                if isCorrect == false {
-                    Text("Correct spelling: \(word.spellingText)")
-                        .font(.caption)
-                        .foregroundStyle(.secondary)
-                }
-
-                Spacer()
-            }
-            .padding()
-            .navigationTitle("Spelling")
-            .toolbar {
-                ToolbarItem(placement: .cancellationAction) {
-                    Button("Done") {
-                        dismiss()
+            ScrollView {
+                VStack(spacing: 20) {
+                    Button {
+                        audioManager.speakText(word.spellingText)
+                    } label: {
+                        Label("Play Word", systemImage: "speaker.wave.2.fill")
                     }
+                    .buttonStyle(.borderedProminent)
+                    .controlSize(.large)
+                    VStack(spacing: 4) {
+                        Text("Spell the word you hear")
+                            .font(.system(.title2, design: .rounded, weight: .bold))
+                        Text("\(word.letterCount) letters · \(word.partOfSpeech)")
+                            .foregroundStyle(.secondary)
+                    }
+                    TextField("Type the spelling", text: $attempt)
+                        .font(.title2)
+                        .multilineTextAlignment(.center)
+                        .textInputAutocapitalization(.never)
+                        .autocorrectionDisabled()
+                        .textFieldStyle(.roundedBorder)
+                        .focused($typing)
+                        .disabled(isCorrect != nil)
+                        .submitLabel(.done)
+                        .onSubmit(evaluateAttempt)
+
+                    if let isCorrect {
+                        Label(isCorrect ? "Nice work!" : "The spelling is \(word.spellingText).",
+                              systemImage: isCorrect ? "checkmark.circle.fill" : "lightbulb.fill")
+                            .font(.headline)
+                            .foregroundStyle(isCorrect ? .teal : .primary)
+                        if !isCorrect {
+                            Button("Try Again") {
+                                attempt = ""
+                                self.isCorrect = nil
+                                typing = true
+                            }
+                            .buttonStyle(.bordered)
+                        }
+                    } else {
+                        Button("Check", action: evaluateAttempt)
+                            .buttonStyle(.bordered)
+                            .disabled(answer.isEmpty)
+                    }
+                    if let errorMessage { Text(errorMessage).foregroundStyle(.red) }
                 }
+                .frame(maxWidth: 440)
+                .padding()
+                .frame(maxWidth: .infinity)
             }
+            .navigationTitle("Spelling")
+            .navigationBarTitleDisplayMode(.inline)
+            .toolbar {
+                ToolbarItem(placement: .confirmationAction) { Button("Done") { dismiss() } }
+            }
+            .onAppear { typing = true }
+            .onDisappear { audioManager.stopPlayback() }
         }
     }
 
     private func evaluateAttempt() {
-        let cleanedAttempt = attempt.trimmingCharacters(in: .whitespacesAndNewlines).lowercased()
-        let correct = !normalizedWord.isEmpty && cleanedAttempt == normalizedWord
-        isCorrect = correct
-        resultMessage = correct ? "Nice work!" : "Not quite."
-        onRecord(correct)
+        guard isCorrect == nil, !answer.isEmpty else { return }
+        let correct = answer.caseInsensitiveCompare(word.spellingText) == .orderedSame
+        do {
+            try PracticeService.recordWriting(word, correct: correct, in: modelContext)
+            isCorrect = correct
+            typing = false
+            errorMessage = nil
+        } catch {
+            errorMessage = error.localizedDescription
+        }
     }
 }

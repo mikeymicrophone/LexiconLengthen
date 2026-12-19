@@ -19,6 +19,7 @@ final class AudioManager: NSObject, ObservableObject {
     @Published var isRecording = false
     @Published var playbackProgress: Double = 0
     @Published var recordingDuration: TimeInterval = 0
+    @Published var preferredAccent: String?
 
     // MARK: - Private Properties
 
@@ -38,7 +39,7 @@ final class AudioManager: NSObject, ObservableObject {
     /// Configures the audio session for playback and recording
     func configureAudioSession() throws {
         let session = AVAudioSession.sharedInstance()
-        try session.setCategory(.playAndRecord, mode: .default, options: [.defaultToSpeaker, .allowBluetooth])
+        try session.setCategory(.playAndRecord, mode: .default, options: [.defaultToSpeaker, .allowBluetoothHFP])
         try session.setActive(true)
     }
 
@@ -76,7 +77,7 @@ final class AudioManager: NSObject, ObservableObject {
             try play(data: audioData)
         } else if let ttsText = pronunciation.ttsOptimizedText ?? pronunciation.word?.spellingText {
             let languageCode = pronunciation.accentDialect?.language?.code ?? "en"
-            speakText(ttsText, languageCode: languageCode)
+            speakText(ttsText, languageCode: languageCode, ipa: pronunciation.ipaTranscription)
         }
     }
 
@@ -93,6 +94,7 @@ final class AudioManager: NSObject, ObservableObject {
         audioPlayer?.stop()
         audioPlayer = nil
         speechSynthesizer?.stopSpeaking(at: .immediate)
+        speechSynthesizer = nil
         isPlaying = false
         playbackProgress = 0
         stopProgressTracking()
@@ -117,13 +119,30 @@ final class AudioManager: NSObject, ObservableObject {
     // MARK: - Text-to-Speech
 
     /// Speaks text using system TTS
-    func speakText(_ text: String, languageCode: String = "en", rate: Float = AVSpeechUtteranceDefaultSpeechRate) {
+    func speakText(
+        _ text: String,
+        languageCode: String = "en",
+        rate: Float = AVSpeechUtteranceDefaultSpeechRate,
+        ipa: String? = nil
+    ) {
         stopPlayback()
 
         speechSynthesizer = AVSpeechSynthesizer()
         speechSynthesizer?.delegate = self
 
-        let utterance = AVSpeechUtterance(string: text)
+        let utterance: AVSpeechUtterance
+        if let ipa = ipa?.trimmingCharacters(in: CharacterSet(charactersIn: "/[] ")), !ipa.isEmpty {
+            // US speech voices repeat the vowel in words like “bird” if the length mark is sent.
+            let notation = voiceIdentifier(for: languageCode) == "en-US"
+                ? ipa.replacingOccurrences(of: "ː", with: "") : ipa
+            let attributed = NSAttributedString(
+                string: text,
+                attributes: [NSAttributedString.Key(AVSpeechSynthesisIPANotationAttribute): notation]
+            )
+            utterance = AVSpeechUtterance(attributedString: attributed)
+        } else {
+            utterance = AVSpeechUtterance(string: text)
+        }
         utterance.rate = rate
         utterance.voice = AVSpeechSynthesisVoice(language: voiceIdentifier(for: languageCode))
 
@@ -134,7 +153,7 @@ final class AudioManager: NSObject, ObservableObject {
     /// Maps language codes to voice identifiers
     private func voiceIdentifier(for languageCode: String) -> String {
         switch languageCode {
-        case "en": return "en-US"
+        case "en": return preferredAccent ?? "en-US"
         case "es": return "es-ES"
         case "fr": return "fr-FR"
         case "de": return "de-DE"
@@ -158,7 +177,7 @@ final class AudioManager: NSObject, ObservableObject {
 
     /// Starts recording audio
     func startRecording() throws -> URL {
-        stopRecording()
+        _ = stopRecording()
 
         let url = temporaryRecordingURL()
 
@@ -325,13 +344,17 @@ extension AudioManager: AVAudioRecorderDelegate {
 
 extension AudioManager: AVSpeechSynthesizerDelegate {
     nonisolated func speechSynthesizer(_ synthesizer: AVSpeechSynthesizer, didFinish utterance: AVSpeechUtterance) {
-        Task { @MainActor in
-            isPlaying = false
-        }
+        finishSpeech(from: ObjectIdentifier(synthesizer))
     }
 
     nonisolated func speechSynthesizer(_ synthesizer: AVSpeechSynthesizer, didCancel utterance: AVSpeechUtterance) {
+        finishSpeech(from: ObjectIdentifier(synthesizer))
+    }
+
+    // A quick second tap can start another sound before a cancellation arrives.
+    private nonisolated func finishSpeech(from source: ObjectIdentifier) {
         Task { @MainActor in
+            guard let current = speechSynthesizer, ObjectIdentifier(current) == source else { return }
             isPlaying = false
         }
     }

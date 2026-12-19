@@ -11,6 +11,9 @@ import SwiftData
 /// Represents a sentence template that users can fill in with words.
 @Model
 final class SentenceTemplate {
+    /// A stable key for progress and sentence references, including before the first save.
+    var learningID: String = ""
+
     /// The language this template is for
     var language: Language?
 
@@ -43,6 +46,7 @@ final class SentenceTemplate {
         difficultyLevel: Int = 3,
         pointsValue: Int = 25
     ) {
+        self.learningID = UUID().uuidString
         self.language = language
         self.templateText = templateText
         self.structure = structure

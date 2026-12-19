@@ -12,7 +12,9 @@ import Combine
 
 struct SentenceDetailView: View {
     @Environment(\.modelContext) private var modelContext
+    @EnvironmentObject private var audioManager: AudioManager
     @Query private var lexiconEntries: [UserLexiconEntry]
+    @Query private var linkedWords: [Word]
 
     let sentence: UserSentence
 
@@ -20,6 +22,19 @@ struct SentenceDetailView: View {
     @State private var suggestions: [SuggestedWord] = []
     @State private var isLoadingSuggestions = false
     @State private var statusMessage: String?
+
+    init(sentence: UserSentence) {
+        self.sentence = sentence
+        let ids = sentence.wordIDs.filter { !$0.isEmpty }
+        _linkedWords = Query(filter: #Predicate<Word> { ids.contains($0.learningID) })
+    }
+
+    private var wordsInOrder: [Word] {
+        let ids = sentence.wordIDs
+        return linkedWords.sorted {
+            (ids.firstIndex(of: $0.learningID) ?? ids.count) < (ids.firstIndex(of: $1.learningID) ?? ids.count)
+        }
+    }
 
     private var tokens: [String] {
         sentence.sentenceText
@@ -35,7 +50,8 @@ struct SentenceDetailView: View {
             }
             var piece = AttributedString(token)
             if index == narrator.currentTokenIndex {
-                piece.font = .system(.title3, weight: .bold)
+                piece.font = .system(.title2, design: .rounded, weight: .bold)
+                piece.backgroundColor = .teal.opacity(0.25)
             }
             result.append(piece)
         }
@@ -44,16 +60,16 @@ struct SentenceDetailView: View {
 
     var body: some View {
         List {
-            Section("Sentence") {
+            Section {
                 highlightedSentence
-                    .font(.title3)
+                    .font(.system(.title2, design: .rounded, weight: .medium))
                     .multilineTextAlignment(.leading)
 
                 Button {
                     if narrator.isNarrating {
                         narrator.stop()
                     } else {
-                        narrator.start(tokens: tokens)
+                        narrator.start(tokens: tokens, accent: audioManager.preferredAccent)
                     }
                 } label: {
                     Label(
@@ -62,6 +78,19 @@ struct SentenceDetailView: View {
                     )
                 }
                 .buttonStyle(.bordered)
+                .tint(.indigo)
+            }
+
+            if !linkedWords.isEmpty {
+                Section("Words in this sentence") {
+                    ForEach(wordsInOrder) { word in
+                        NavigationLink {
+                            WordDetailView(word: word)
+                        } label: {
+                            LabeledContent(word.spellingText, value: word.partOfSpeech)
+                        }
+                    }
+                }
             }
 
             Section("Suggestions") {
@@ -82,12 +111,10 @@ struct SentenceDetailView: View {
                         .foregroundStyle(.secondary)
                 }
 
-                if suggestions.isEmpty {
-                    ContentUnavailableView(
-                        "No Suggestions Yet",
-                        systemImage: "sparkles",
-                        description: Text("Generate suggestions based on this sentence.")
-                    )
+                if suggestions.isEmpty && !isLoadingSuggestions && statusMessage == nil {
+                    Text("Apple Intelligence can suggest more words for sentences like this one.")
+                        .font(.footnote)
+                        .foregroundStyle(.secondary)
                 } else {
                     ForEach(suggestions) { suggestion in
                         HStack(alignment: .top, spacing: 12) {
@@ -123,6 +150,7 @@ struct SentenceDetailView: View {
             }
         }
         .navigationTitle("Sentence")
+        .navigationBarTitleDisplayMode(.inline)
         .onDisappear {
             narrator.stop()
         }
@@ -135,78 +163,50 @@ struct SentenceDetailView: View {
 
         Task {
             let results = await SentenceWordSuggestionService.suggestWords(for: sentence.sentenceText)
-            await MainActor.run {
-                applySuggestions(results)
-                isLoadingSuggestions = false
+            do {
+                try applySuggestions(results)
+            } catch {
+                modelContext.rollback()
+                statusMessage = "Couldn’t save the suggestions. \(error.localizedDescription)"
             }
+            isLoadingSuggestions = false
         }
     }
 
-    private func applySuggestions(_ results: [SentenceWordSuggestion]) {
+    private func applySuggestions(_ results: [SentenceWordSuggestion]) throws {
+        guard !results.isEmpty else {
+            statusMessage = "No suggestions this time. Check that Apple Intelligence is available and try again."
+            return
+        }
         var created: [SuggestedWord] = []
-        var seen = Set<Word.ID>()
-        let existingLower = Set(wordsOnDeviceLowercased())
+        var seen = Set(try modelContext.fetch(FetchDescriptor<Spelling>()).map(\.textLowercase))
 
         for result in results {
-            let candidate = result.word.trimmingCharacters(in: .whitespacesAndNewlines).lowercased()
-            if existingLower.contains(candidate) {
-                continue
-            }
-            guard let word = upsertWord(from: result) else { continue }
-            if seen.contains(word.id) { continue }
-            seen.insert(word.id)
-            created.append(SuggestedWord(word: word, definition: result.definition))
-        }
-
-        suggestions = created
-        statusMessage = "Added \(created.count) words to your device."
-    }
-
-    private func wordsOnDeviceLowercased() -> [String] {
-        let descriptor = FetchDescriptor<Spelling>()
-        let spellings = (try? modelContext.fetch(descriptor)) ?? []
-        return spellings.map { $0.textLowercase }
-    }
-
-    private func upsertWord(from suggestion: SentenceWordSuggestion) -> Word? {
-        let spellingText = suggestion.word.trimmingCharacters(in: .whitespacesAndNewlines)
-        let partOfSpeech = suggestion.partOfSpeech.trimmingCharacters(in: .whitespacesAndNewlines)
-        let definitionText = suggestion.definition.trimmingCharacters(in: .whitespacesAndNewlines)
-
-        guard !spellingText.isEmpty else { return nil }
-        let pos = partOfSpeech.isEmpty ? "noun" : partOfSpeech
-        let lower = spellingText.lowercased()
-
-        let spellingDescriptor = FetchDescriptor<Spelling>(
-            predicate: #Predicate { $0.textLowercase == lower }
-        )
-        let spelling = (try? modelContext.fetch(spellingDescriptor))?.first ?? Spelling(text: spellingText)
-        if spelling.modelContext == nil {
+            let text = result.word.trimmingCharacters(in: .whitespacesAndNewlines)
+            guard !text.isEmpty, seen.insert(text.lowercased()).inserted else { continue }
+            let pos = result.partOfSpeech.trimmingCharacters(in: .whitespacesAndNewlines)
+            let definition = result.definition.trimmingCharacters(in: .whitespacesAndNewlines)
+            let spelling = Spelling(text: text)
             modelContext.insert(spelling)
-        }
-
-        let existingWord = spelling.words.first {
-            $0.partOfSpeech.localizedCaseInsensitiveCompare(pos) == .orderedSame
-        }
-
-        let word = existingWord ?? Word(
-            spelling: spelling,
-            partOfSpeech: pos,
-            isApproved: false,
-            sourceType: "sentence-suggestion"
-        )
-        if word.modelContext == nil {
+            let word = Word(
+                spelling: spelling,
+                partOfSpeech: pos.isEmpty ? "noun" : pos,
+                sourceType: "sentence-suggestion"
+            )
             modelContext.insert(word)
+            if !definition.isEmpty {
+                modelContext.insert(Definition(word: word, definitionText: definition))
+            }
+            created.append(SuggestedWord(word: word, definition: definition))
         }
 
-        if !definitionText.isEmpty,
-           !word.definitions.contains(where: { $0.definitionText == definitionText }) {
-            let definition = Definition(word: word, definitionText: definitionText, sortOrder: 0)
-            modelContext.insert(definition)
+        guard !created.isEmpty else {
+            statusMessage = "The suggested words are already on your device."
+            return
         }
-
-        try? modelContext.save()
-        return word
+        try modelContext.save()
+        suggestions = created
+        statusMessage = created.count == 1 ? "Added one word to your device." : "Added \(created.count) words to your device."
     }
 
     private func isInLexicon(_ word: Word) -> Bool {
@@ -214,7 +214,12 @@ struct SentenceDetailView: View {
     }
 
     private func addToLexicon(_ word: Word) {
-        LexiconWordService.addToLexicon(word, entries: lexiconEntries, in: modelContext)
+        do {
+            try LexiconWordService.addToLexicon(word, entries: lexiconEntries, in: modelContext)
+        } catch {
+            modelContext.rollback()
+            statusMessage = error.localizedDescription
+        }
     }
 }
 
@@ -233,6 +238,7 @@ private final class SentenceWordNarrator: NSObject, ObservableObject, AVSpeechSy
     @Published var currentTokenIndex: Int?
 
     private let synthesizer = AVSpeechSynthesizer()
+    private var voice: AVSpeechSynthesisVoice?
     private var queue: [(index: Int, token: String)] = []
 
     override init() {
@@ -240,8 +246,9 @@ private final class SentenceWordNarrator: NSObject, ObservableObject, AVSpeechSy
         synthesizer.delegate = self
     }
 
-    func start(tokens: [String]) {
+    func start(tokens: [String], accent: String?) {
         stop()
+        voice = AVSpeechSynthesisVoice(language: accent ?? "en-US")
         queue = tokens.enumerated().compactMap { index, token in
             let cleaned = token.trimmingCharacters(in: CharacterSet.punctuationCharacters.union(.symbols))
             guard !cleaned.isEmpty else { return nil }
@@ -270,6 +277,7 @@ private final class SentenceWordNarrator: NSObject, ObservableObject, AVSpeechSy
         currentTokenIndex = next.index
 
         let utterance = AVSpeechUtterance(string: next.token)
+        utterance.voice = voice
         utterance.rate = AVSpeechUtteranceDefaultSpeechRate
         utterance.postUtteranceDelay = 0.1
         synthesizer.speak(utterance)

@@ -9,6 +9,7 @@ import Foundation
 import Testing
 @testable import Lexicon_Lengthen
 
+@MainActor
 struct DatamuseLookupTests {
 
     @Test func datamuseLookupReturnsSuggestion() async throws {

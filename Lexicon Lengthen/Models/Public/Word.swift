@@ -12,6 +12,9 @@ import SwiftData
 /// the same spelling (homographs) but have different parts of speech or etymologies.
 @Model
 final class Word {
+    /// A stable key for progress and sentence references, including before the first save.
+    var learningID: String = ""
+
     /// The spelling of this word
     var spelling: Spelling?
 
@@ -61,6 +64,7 @@ final class Word {
         isApproved: Bool = false,
         sourceType: String = "user"
     ) {
+        self.learningID = UUID().uuidString
         self.spelling = spelling
         self.lexemeGroup = lexemeGroup
         self.partOfSpeech = partOfSpeech

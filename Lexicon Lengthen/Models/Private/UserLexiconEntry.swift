@@ -21,6 +21,10 @@ final class UserLexiconEntry {
     /// Date the word was added to the lexicon
     var addedAt: Date
 
+    convenience init(word: Word) {
+        self.init(wordID: word.learningID, word: word)
+    }
+
     init(wordID: String, word: Word?, addedAt: Date = Date()) {
         self.wordID = wordID
         self.word = word

@@ -123,6 +123,7 @@ struct DictionaryPreferencesView: View {
                                     Image(systemName: "pencil")
                                 }
                                 .buttonStyle(.borderless)
+                                .accessibilityLabel("Edit " + word.spellingText)
 
                                 if isInLexicon(word) {
                                     Button {
@@ -131,6 +132,7 @@ struct DictionaryPreferencesView: View {
                                         Image(systemName: "bookmark.slash")
                                     }
                                     .buttonStyle(.borderless)
+                                    .accessibilityLabel("Remove " + word.spellingText + " from lexicon")
                                 }
 
                                 Button {
@@ -140,10 +142,9 @@ struct DictionaryPreferencesView: View {
                                 }
                                 .buttonStyle(.borderless)
                                 .tint(.red)
+                                .accessibilityLabel("Delete " + word.spellingText)
                             }
                         }
-                    }
-                    .overlay {
                         if filteredWords.isEmpty {
                             ContentUnavailableView(
                                 listScope == .lexicon ? "No Lexicon Words" : "No Words Found",
@@ -152,6 +153,7 @@ struct DictionaryPreferencesView: View {
                                     ? "Add words to your lexicon to edit them here."
                                     : "Try changing your filters or search.")
                             )
+                            .listRowBackground(Color.clear)
                         }
                     }
                     .listStyle(.insetGrouped)
@@ -193,11 +195,21 @@ struct DictionaryPreferencesView: View {
     }
 
     private func removeFromLexicon(_ word: Word) {
-        LexiconWordService.removeFromLexicon(word, entries: lexiconEntries, in: modelContext)
+        do {
+            try LexiconWordService.removeFromLexicon(word, entries: lexiconEntries, in: modelContext)
+        } catch {
+            modelContext.rollback()
+            statusMessage = error.localizedDescription
+        }
     }
 
     private func deleteWord(_ word: Word) {
-        LexiconWordService.deleteWord(word, entries: lexiconEntries, in: modelContext)
+        do {
+            try LexiconWordService.deleteWord(word, entries: lexiconEntries, in: modelContext)
+        } catch {
+            modelContext.rollback()
+            statusMessage = error.localizedDescription
+        }
     }
 
     private func uniqueWords(_ words: [Word]) -> [Word] {
@@ -253,10 +265,7 @@ struct DictionaryPreferencesView: View {
             }
 
             if !lexiconIDs.contains(word.persistentModelID) {
-                let entry = UserLexiconEntry(
-                    wordID: word.persistentModelID.storeIdentifier ?? "",
-                    word: word
-                )
+                let entry = UserLexiconEntry(word: word)
                 modelContext.insert(entry)
                 lexiconIDs.insert(word.persistentModelID)
                 addedCount += 1
@@ -265,8 +274,13 @@ struct DictionaryPreferencesView: View {
             }
         }
 
-        try? modelContext.save()
-        statusMessage = "Imported \(addedCount) words. Skipped \(skippedCount)."
+        do {
+            try modelContext.save()
+            statusMessage = "Imported \(addedCount) words. Skipped \(skippedCount)."
+        } catch {
+            modelContext.rollback()
+            statusMessage = error.localizedDescription
+        }
     }
 
     private func parseImportRow(_ row: String) -> (String, String)? {

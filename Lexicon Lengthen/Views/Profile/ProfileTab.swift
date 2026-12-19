@@ -1,113 +1,147 @@
-//
-//  ProfileTab.swift
-//  Lexicon Lengthen
-//
-//  Created by Mike Schwab on 1/17/26.
-//
-
 import SwiftUI
 import SwiftData
 
 struct ProfileTab: View {
     @Environment(\.modelContext) private var modelContext
-    @Query private var userProfiles: [UserProfile]
-
-    var profile: UserProfile? {
-        userProfiles.first
-    }
+    @EnvironmentObject private var audioManager: AudioManager
+    @Query private var profiles: [UserProfile]
+    @Query private var entries: [UserLexiconEntry]
+    @Query private var reading: [WordReadingMastery]
+    @Query private var writing: [WordWritingMastery]
+    @Query private var speaking: [PronunciationMastery]
+    @State private var editingName = false
+    @State private var name = ""
+    @State private var saveFailed = false
 
     var body: some View {
         NavigationStack {
             List {
-                if let profile = profile {
-                    Section("Overview") {
-                        HStack {
-                            VStack(alignment: .leading) {
-                                Text(profile.displayName ?? "Vocabulary Builder")
-                                    .font(.title2.bold())
-                                Text("Level \(profile.totalPoints / 1000 + 1)")
-                                    .font(.subheadline)
-                                    .foregroundStyle(.secondary)
-                            }
-
-                            Spacer()
-
-                            VStack {
-                                Text("\(profile.totalPoints)")
-                                    .font(.title.bold())
-                                    .foregroundStyle(.orange)
-                                Text("Points")
-                                    .font(.caption)
-                                    .foregroundStyle(.secondary)
-                            }
-                        }
-                        .padding(.vertical, 8)
-                    }
-
-                    Section("Progress") {
-                        LabeledContent("Words Known", value: "\(profile.wordsKnownCount)")
-                        LabeledContent("Definitions Mastered", value: "\(profile.definitionsMasteredCount)")
-                        LabeledContent("Pronunciations Mastered", value: "\(profile.pronunciationsMasteredCount)")
-                        LabeledContent("Sentences Created", value: "\(profile.sentencesCreatedCount)")
-                    }
-
-                    Section("Streaks") {
-                        HStack {
-                            VStack {
-                                Text("\(profile.currentStreak)")
-                                    .font(.title.bold())
-                                    .foregroundStyle(.orange)
-                                Text("Current")
-                                    .font(.caption)
-                            }
-                            .frame(maxWidth: .infinity)
-
-                            Divider()
-
-                            VStack {
-                                Text("\(profile.longestStreak)")
-                                    .font(.title.bold())
-                                Text("Longest")
-                                    .font(.caption)
-                            }
-                            .frame(maxWidth: .infinity)
-
-                            Divider()
-
-                            VStack {
-                                Text("\(PointsCalculator.pointsForDailyStreak(profile: profile))")
-                                    .font(.title.bold())
-                                    .foregroundStyle(.green)
-                                Text("Bonus/Day")
-                                    .font(.caption)
-                            }
-                            .frame(maxWidth: .infinity)
-                        }
-                        .padding(.vertical, 8)
-                    }
-
-                    Section("Settings") {
-                        NavigationLink {
-                            Text("Language Settings - Coming Soon")
-                        } label: {
-                            LabeledContent("Preferred Language", value: profile.preferredLanguageCode.uppercased())
-                        }
-
-                        NavigationLink {
-                            Text("Accent Settings - Coming Soon")
-                        } label: {
-                            LabeledContent("Preferred Accent", value: profile.preferredAccentCode ?? "Default")
-                        }
-                    }
-                } else {
-                    ContentUnavailableView(
-                        "Loading Profile",
-                        systemImage: "person.circle",
-                        description: Text("Please wait...")
-                    )
+                if let profile = profiles.first {
+                    overview(profile)
+                    progress(profile)
+                    settings(profile)
                 }
             }
             .navigationTitle("Profile")
+            .alert("Couldn’t save your settings", isPresented: $saveFailed) {}
+            .onDisappear { audioManager.stopPlayback() }
+        }
+    }
+
+    private func overview(_ profile: UserProfile) -> some View {
+        Section {
+            VStack(alignment: .leading, spacing: 14) {
+                HStack {
+                    Text(profile.displayName ?? "Vocabulary Builder")
+                        .font(.system(.title2, design: .rounded, weight: .bold))
+                    Spacer()
+                    Button("Edit name", systemImage: "pencil") {
+                        name = profile.displayName ?? ""
+                        editingName = true
+                    }
+                    .buttonStyle(.borderless)
+                    .labelStyle(.iconOnly)
+                }
+                HStack {
+                    Label("Level \(profile.totalPoints / 1000 + 1)", systemImage: "star.fill")
+                        .foregroundStyle(.indigo)
+                    Spacer()
+                    Text("\(profile.totalPoints) points").bold()
+                }
+                ProgressView(value: Double(profile.totalPoints % 1000), total: 1000)
+                    .tint(.teal)
+                    .accessibilityLabel("Progress to next level")
+                Text("\(1000 - profile.totalPoints % 1000) points to the next level")
+                    .font(.subheadline)
+                    .foregroundStyle(.secondary)
+            }
+            .padding(.vertical, 10)
+            .listRowBackground(Color.indigo.opacity(0.09))
+        }
+        .alert("Your name", isPresented: $editingName) {
+            TextField("Name", text: $name)
+            Button("Cancel", role: .cancel) {}
+            Button("Save") {
+                let trimmed = name.trimmingCharacters(in: .whitespacesAndNewlines)
+                profile.displayName = trimmed.isEmpty ? nil : trimmed
+                saveSettings(profile)
+            }
+        }
+    }
+
+    private func progress(_ profile: UserProfile) -> some View {
+        let ids = Set(entries.compactMap { $0.word?.learningID })
+        let reads = reading.filter { ids.contains($0.wordID) }.reduce(0) { $0 + $1.correctCount + $1.incorrectCount }
+        let spells = writing.filter { ids.contains($0.wordID) }.reduce(0) { $0 + $1.correctCount + $1.incorrectCount }
+        let spoken = speaking.filter { ids.contains($0.pronunciationID) }.reduce(0) { $0 + $1.practiceCount }
+
+        return Group {
+            Section("Your lexicon") {
+                LabeledContent("Words", value: ids.count.formatted())
+                LabeledContent("Reading attempts", value: reads.formatted())
+                LabeledContent("Spelling attempts", value: spells.formatted())
+                LabeledContent("Pronunciation attempts", value: spoken.formatted())
+            }
+            Section("Achievements") {
+                LabeledContent("Words Known", value: profile.wordsKnownCount.formatted())
+                LabeledContent("Definitions Mastered", value: profile.definitionsMasteredCount.formatted())
+                LabeledContent("Pronunciations Mastered", value: profile.pronunciationsMasteredCount.formatted())
+                LabeledContent("Sentences Created", value: profile.sentencesCreatedCount.formatted())
+                LabeledContent("Current streak", value: days(profile.activeStreak))
+                LabeledContent("Longest streak", value: days(profile.longestStreak))
+            }
+        }
+    }
+
+    private func days(_ count: Int) -> String { count == 1 ? "1 day" : "\(count) days" }
+
+    @ViewBuilder private func settings(_ profile: UserProfile) -> some View {
+        Section {
+            Picker("English voice", selection: Binding(
+                get: { profile.preferredAccentCode ?? "en-US" },
+                set: { profile.preferredAccentCode = $0; saveSettings(profile) }
+            )) {
+                Text("United States").tag("en-US")
+                Text("United Kingdom").tag("en-GB")
+                Text("Australia").tag("en-AU")
+                Text("Ireland").tag("en-IE")
+                Text("South Africa").tag("en-ZA")
+            }
+            Button("Preview Voice", systemImage: "speaker.wave.2") {
+                audioManager.speakText("The curious rabbit jumps quickly.")
+            }
+        } header: {
+            Text("Speech")
+        } footer: {
+            Text("This voice reads words and definitions. The sound guide uses US English.")
+        }
+        Section {
+            NavigationLink("Pronunciation dictionary credits") {
+                ScrollView {
+                    Text(dictionaryCredits).font(.footnote).padding().textSelection(.enabled)
+                }
+                .navigationTitle("Dictionary credits")
+                .navigationBarTitleDisplayMode(.inline)
+            }
+        }
+    }
+
+    private var dictionaryCredits: String {
+        guard let url = Bundle.main.url(forResource: "cmudict-license", withExtension: "txt"),
+              let notice = try? String(contentsOf: url, encoding: .utf8) else {
+            return "Carnegie Mellon University Pronouncing Dictionary"
+        }
+        return notice
+    }
+
+    private func saveSettings(_ profile: UserProfile) {
+        do {
+            profile.updatedAt = Date()
+            try modelContext.save()
+            audioManager.preferredAccent = profile.preferredAccentCode
+        } catch {
+            modelContext.rollback()
+            saveFailed = true
         }
     }
 }

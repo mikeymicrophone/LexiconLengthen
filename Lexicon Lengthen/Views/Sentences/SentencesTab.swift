@@ -9,145 +9,106 @@ import SwiftUI
 import SwiftData
 
 struct SentencesTab: View {
-    @Environment(\.modelContext) private var modelContext
     @Query(sort: \UserSentence.createdAt, order: .reverse) private var sentences: [UserSentence]
     @Query private var templates: [SentenceTemplate]
 
-    @State private var selectedTemplateID: String = "all"
-
-    private struct TemplateFilterOption: Identifiable {
-        let id: String
-        let title: String
-    }
+    @State private var selectedTemplateID = "all"
 
     private var filteredSentences: [UserSentence] {
-        guard selectedTemplateID != "all" else {
-            return sentences
-        }
-        return sentences.filter { $0.templateID == selectedTemplateID }
+        guard selectedTemplateID != "all" else { return sentences }
+        return sentences.filter { ($0.templateID ?? "unspecified") == selectedTemplateID }
     }
 
-    private var templateFilterOptions: [TemplateFilterOption] {
-        var options: [TemplateFilterOption] = []
-        options.append(TemplateFilterOption(id: "all", title: "All Sentences (\(sentences.count))"))
-
-        var counts: [String: Int] = [:]
-        for sentence in sentences {
-            let key = sentence.templateID ?? "unspecified"
-            counts[key, default: 0] += 1
-        }
-
-        let templateOptions = counts.keys.sorted { left, right in
-            templateName(for: left).localizedCaseInsensitiveCompare(templateName(for: right)) == .orderedAscending
-        }
-
-        for templateID in templateOptions {
-            let count = counts[templateID] ?? 0
-            let title = "\(templateName(for: templateID)) (\(count))"
-            options.append(TemplateFilterOption(id: templateID, title: title))
-        }
-
-        return options
+    private var templateCounts: [String: Int] {
+        Dictionary(grouping: sentences) { $0.templateID ?? "unspecified" }.mapValues(\.count)
     }
 
     var body: some View {
         NavigationStack {
             List {
-                Section("Create New") {
+                Section {
                     NavigationLink {
                         SentenceBuilderView()
                     } label: {
-                        Label("Structured", systemImage: "pencil")
-                    }
-
-                    if !templates.isEmpty {
-                        NavigationLink {
-                            Text("Template Picker - Coming Soon")
-                        } label: {
-                            Label("Use Template (\(templates.count) available)", systemImage: "doc.text")
+                        HStack(spacing: 14) {
+                            Image(systemName: "text.badge.plus")
+                                .font(.title2)
+                                .foregroundStyle(.indigo)
+                                .accessibilityHidden(true)
+                            VStack(alignment: .leading, spacing: 5) {
+                                Text("Build a Sentence")
+                                    .font(.system(.title3, design: .rounded, weight: .bold))
+                                Text("Pick words from your lexicon and hear how they sound together.")
+                                    .font(.subheadline)
+                                    .foregroundStyle(.secondary)
+                            }
                         }
+                        .padding(.vertical, 8)
                     }
+                    .accessibilityLabel("Build a Sentence")
+                    .accessibilityIdentifier("buildSentence")
                 }
 
-                Section("Filter") {
-                    Picker("Template", selection: $selectedTemplateID) {
-                        ForEach(templateFilterOptions) { option in
-                            Text(option.title).tag(option.id)
-                        }
+                if sentences.isEmpty {
+                    ContentUnavailableView {
+                        Label("Your first sentence", systemImage: "text.quote")
+                    } description: {
+                        Text("Try a noun and a verb, like “The bird sings.” Saved sentences will appear here.")
                     }
-                    .pickerStyle(.menu)
-                }
-
-                Section("My Sentences (\(filteredSentences.count))") {
-                    if filteredSentences.isEmpty {
-                        ContentUnavailableView(
-                            "No Sentences Yet",
-                            systemImage: "text.quote",
-                            description: Text("Create sentences using words you've learned to earn points")
-                        )
-                    } else {
+                    .listRowBackground(Color.clear)
+                } else {
+                    Section("My Sentences (\(filteredSentences.count))") {
+                        if templateCounts.count > 1 {
+                            filter
+                        }
                         ForEach(filteredSentences) { sentence in
                             NavigationLink {
                                 SentenceDetailView(sentence: sentence)
                             } label: {
-                                VStack(alignment: .leading, spacing: 4) {
+                                VStack(alignment: .leading, spacing: 6) {
                                     Text(sentence.sentenceText)
-                                        .font(.body)
-
+                                        .font(.system(.headline, design: .rounded))
                                     HStack {
-                                        Text("\(sentence.wordCount) words")
+                                        Text("\(sentence.sentenceText.split(whereSeparator: \.isWhitespace).count) words")
                                         Text("\(sentence.pointsEarned) pts")
-                                            .foregroundStyle(.orange)
+                                            .foregroundStyle(.indigo)
                                         Spacer()
                                         Text(sentence.createdAt, style: .date)
                                     }
                                     .font(.caption)
                                     .foregroundStyle(.secondary)
                                 }
-                                .padding(.vertical, 4)
+                                .padding(.vertical, 5)
                             }
                         }
                     }
                 }
             }
             .navigationTitle("Sentences")
-        }
-    }
-
-    private func templateName(for templateID: String) -> String {
-        if templateID == "unspecified" {
-            return "Unspecified"
-        }
-
-        if let builtinName = builtinTemplateNames[templateID] {
-            return builtinName
-        }
-
-        if templateID.hasPrefix("template:") {
-            let storeID = templateID.replacingOccurrences(of: "template:", with: "")
-            if let template = templates.first(where: { $0.persistentModelID.storeIdentifier == storeID }) {
-                return template.structure
+            .onChange(of: sentences.count) {
+                selectedTemplateID = "all"
             }
         }
-
-        return "Unknown Template"
     }
 
-    private var builtinTemplateNames: [String: String] {
-        [
-            "builtin:subject-verb-object-adverb": "Subject Verb Object Adverb",
-            "builtin:subject-verb": "Subject Verb",
-            "builtin:subject-verb-object": "Subject Verb Object",
-            "builtin:subject-verb-adverb": "Subject Verb Adverb",
-            "builtin:adjective-subject-verb": "Adjective Subject Verb",
-            "builtin:adjective-subject-verb-object": "Adjective Subject Verb Object",
-            "builtin:subject-verb-adjective": "Subject Verb Adjective",
-            "builtin:subject-verb-adjective-object": "Subject Verb Adjective Object",
-            "builtin:subject-verb-object-adjective": "Subject Verb Object Adjective",
-            "builtin:subject-verb-noun": "Subject Verb Noun",
-            "builtin:subject-verb-object-noun": "Subject Verb Object Noun",
-            "builtin:subject-verb-object-after-noun": "Subject Verb Object After Noun",
-            "builtin:subject-verb-object-before-noun": "Subject Verb Object Before Noun"
-        ]
+    private var filter: some View {
+        let counts = templateCounts
+        let ids = counts.keys.sorted { templateName(for: $0) < templateName(for: $1) }
+        return Picker("Template", selection: $selectedTemplateID) {
+            Text("All Sentences (\(sentences.count))").tag("all")
+            ForEach(ids, id: \.self) { id in
+                Text("\(templateName(for: id)) (\(counts[id] ?? 0))").tag(id)
+            }
+        }
+        .pickerStyle(.menu)
+    }
+
+    private func templateName(for id: String) -> String {
+        if id == "unspecified" { return "Unspecified" }
+        if let pattern = SentencePattern.builtIns.first(where: { $0.id == id }) {
+            return pattern.name
+        }
+        // Older saved sentences used one shared store identifier for every custom template.
+        return templates.first { "template:\($0.learningID)" == id }?.structure ?? "Saved Template"
     }
 }

@@ -11,6 +11,9 @@ import SwiftData
 /// Represents a single definition of a word. Users master each definition independently.
 @Model
 final class Definition {
+    /// A stable key for progress and sentence references, including before the first save.
+    var learningID: String = ""
+
     /// The word this definition belongs to
     var word: Word?
 
@@ -47,6 +50,7 @@ final class Definition {
         sortOrder: Int = 0,
         isApproved: Bool = false
     ) {
+        self.learningID = UUID().uuidString
         self.word = word
         self.definitionText = definitionText
         self.definitionLength = definitionText.count

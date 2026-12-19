@@ -1,41 +1,108 @@
-//
-//  Lexicon_LengthenUITests.swift
-//  Lexicon LengthenUITests
-//
-//  Created by Mike Schwab on 1/17/26.
-//
-
 import XCTest
 
+@MainActor
 final class Lexicon_LengthenUITests: XCTestCase {
+    private func tap(_ element: XCUIElement, file: StaticString = #filePath, line: UInt = #line) {
+        XCTAssertTrue(element.exists || element.waitForExistence(timeout: 6), "Missing \(element)", file: file, line: line)
+        element.tap()
+    }
 
-    override func setUpWithError() throws {
-        // Put setup code here. This method is called before the invocation of each test method in the class.
+    private func snapshot(_ app: XCUIApplication, name: String) {
+        let image = XCTAttachment(screenshot: app.screenshot())
+        image.name = name
+        image.lifetime = .keepAlways
+        add(image)
+    }
 
-        // In UI tests it is usually best to stop immediately when a failure occurs.
+    private func launch() -> XCUIApplication {
         continueAfterFailure = false
-
-        // In UI tests it’s important to set the initial state - such as interface orientation - required for your tests before they run. The setUp method is a good place to do this.
-    }
-
-    override func tearDownWithError() throws {
-        // Put teardown code here. This method is called after the invocation of each test method in the class.
-    }
-
-    @MainActor
-    func testExample() throws {
-        // UI tests must launch the application that they test.
         let app = XCUIApplication()
+        app.launchArguments = ["-inMemoryLibrary"]
         app.launch()
-
-        // Use XCTAssert and related functions to verify your tests produce the correct results.
+        XCTAssertTrue(app.buttons["Try Starter Words"].waitForExistence(timeout: 10))
+        return app
     }
 
-    @MainActor
-    func testLaunchPerformance() throws {
-        // This measures how long it takes to launch your application.
-        measure(metrics: [XCTApplicationLaunchMetric()]) {
-            XCUIApplication().launch()
+    func testStarterWordsPracticeAndReview() {
+        let app = launch()
+        snapshot(app, name: "Welcome")
+        tap(app.buttons["Try Starter Words"])
+        XCTAssertTrue(app.buttons["word-butterfly"].waitForExistence(timeout: 4))
+        snapshot(app, name: "Dictionary")
+        tap(app.buttons["word-butterfly"])
+        let syllable = app.buttons["Syllable 1, but"]
+        XCTAssertTrue(syllable.waitForExistence(timeout: 5))
+        snapshot(app, name: "Sounds")
+        tap(syllable)
+        tap(app.buttons.matching(NSPredicate(format: "label BEGINSWITH 'Sound 1,'")).firstMatch)
+        tap(app.buttons["Practice Spelling"])
+        let spelling = app.textFields["Type the spelling"]
+        tap(spelling)
+        spelling.typeText("butterfly")
+        tap(app.buttons["Check"])
+        XCTAssertTrue(app.staticTexts["Nice work!"].waitForExistence(timeout: 3))
+        XCTAssertFalse(app.buttons["Check"].exists)
+        tap(app.buttons["Done"])
+        tap(app.navigationBars.buttons.firstMatch)
+        tap(app.buttons["word-bird"])
+        let firstSuccess = app.staticTexts.matching(NSPredicate(format: "label CONTAINS '1 correct'"))
+        XCTAssertTrue(app.buttons["Practice Spelling"].waitForExistence(timeout: 4))
+        XCTAssertEqual(firstSuccess.count, 0)
+        XCTAssertTrue(app.staticTexts.matching(NSPredicate(format: "label CONTAINS '0 correct'")).count >= 2)
+
+        tap(app.tabBars.buttons["Learn"])
+        snapshot(app, name: "Learn")
+        tap(app.buttons["Start Review Session"])
+        for index in 0..<5 {
+            tap(app.buttons["Show Definition"])
+            if index == 0 { snapshot(app, name: "Review") }
+            tap(app.buttons[index == 0 ? "Missed" : "Got It"])
         }
+        XCTAssertTrue(app.staticTexts["4 of 5 correct"].waitForExistence(timeout: 3))
+        tap(app.buttons["Done"])
+        XCTAssertTrue(app.staticTexts["7 cards ready"].waitForExistence(timeout: 5))
+    }
+
+    func testPersonalWordAndRemovingOneEntry() {
+        let app = launch()
+        tap(app.buttons["Add My Own Word"])
+        let field = app.textFields["Spelling"]
+        tap(field)
+        field.typeText("pebble")
+        snapshot(app, name: "Adding")
+        tap(app.buttons["Add"])
+        tap(app.buttons["Add Definition"])
+        let meaning = app.textFields["Meaning"]
+        tap(meaning)
+        meaning.typeText("A small smooth stone.")
+        tap(app.buttons["Save"])
+        XCTAssertTrue(app.staticTexts["A small smooth stone."].waitForExistence(timeout: 5))
+        tap(app.navigationBars.buttons.firstMatch)
+        tap(app.buttons["Library"])
+        tap(app.buttons["Try Starter Words"])
+        tap(app.buttons["Done"])
+        tap(app.buttons["Preferences"])
+        tap(app.buttons["Remove bird from lexicon"])
+        tap(app.buttons["Done"])
+        XCTAssertTrue(app.buttons["word-butterfly"].waitForExistence(timeout: 5))
+        XCTAssertFalse(app.buttons["word-bird"].exists)
+        tap(app.tabBars.buttons["Learn"])
+        XCTAssertTrue(app.staticTexts["12 cards ready"].waitForExistence(timeout: 5))
+    }
+
+    func testComposeAndSave() {
+        let app = launch()
+        tap(app.buttons["Try Starter Words"])
+        tap(app.tabBars.buttons["Sentences"])
+        tap(app.buttons["buildSentence"])
+        tap(app.buttons["bird"])
+        tap(app.buttons["sing"])
+        XCTAssertTrue(app.staticTexts["The bird sings."].waitForExistence(timeout: 4))
+        tap(app.buttons["saveSentence"])
+        XCTAssertTrue(app.buttons["New Sentence"].waitForExistence(timeout: 5))
+        snapshot(app, name: "Sentence")
+        tap(app.tabBars.buttons["Profile"])
+        XCTAssertTrue(app.staticTexts["40 points"].waitForExistence(timeout: 5))
+        snapshot(app, name: "Profile")
     }
 }

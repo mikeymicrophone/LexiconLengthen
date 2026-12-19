@@ -75,6 +75,14 @@ final class UserProfile {
 // MARK: - Streak Management
 
 extension UserProfile {
+    var activeStreak: Int {
+        guard let lastActiveDate,
+              Calendar.current.isDateInToday(lastActiveDate) || Calendar.current.isDateInYesterday(lastActiveDate) else {
+            return 0
+        }
+        return currentStreak
+    }
+
     /// Updates the streak based on activity today
     func recordActivity() {
         let calendar = Calendar.current

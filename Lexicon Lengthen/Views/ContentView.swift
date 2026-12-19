@@ -10,62 +10,47 @@ import SwiftData
 
 struct ContentView: View {
     @Environment(\.modelContext) private var modelContext
-    @Query private var userProfiles: [UserProfile]
-
-    @State private var selectedTab: Tab = .dictionary
-
-    enum Tab: String, CaseIterable {
-        case dictionary = "Dictionary"
-        case learn = "Learn"
-        case sentences = "Sentences"
-        case profile = "Profile"
-
-        var iconName: String {
-            switch self {
-            case .dictionary: return "book"
-            case .learn: return "brain.head.profile"
-            case .sentences: return "text.quote"
-            case .profile: return "person.circle"
-            }
-        }
-    }
+    @EnvironmentObject private var audioManager: AudioManager
+    @State private var ready = false
+    @State private var setupError: String?
 
     var body: some View {
-        TabView(selection: $selectedTab) {
-            DictionaryTab()
-                .tabItem {
-                    Label(Tab.dictionary.rawValue, systemImage: Tab.dictionary.iconName)
+        Group {
+            if ready {
+                TabView {
+                    Tab("Dictionary", systemImage: "book") { DictionaryTab() }
+                    Tab("Learn", systemImage: "brain.head.profile") { LearnTab() }
+                    Tab("Sentences", systemImage: "text.quote") { SentencesTab() }
+                    Tab("Profile", systemImage: "person.circle") { ProfileTab() }
                 }
-                .tag(Tab.dictionary)
-
-            LearnTab()
-                .tabItem {
-                    Label(Tab.learn.rawValue, systemImage: Tab.learn.iconName)
+            } else if let setupError {
+                ContentUnavailableView {
+                    Label("Couldn’t open your lexicon", systemImage: "book.closed")
+                } description: {
+                    Text(setupError)
+                } actions: {
+                    Button("Try Again", action: prepareLibrary)
                 }
-                .tag(Tab.learn)
-
-            SentencesTab()
-                .tabItem {
-                    Label(Tab.sentences.rawValue, systemImage: Tab.sentences.iconName)
-                }
-                .tag(Tab.sentences)
-
-            ProfileTab()
-                .tabItem {
-                    Label(Tab.profile.rawValue, systemImage: Tab.profile.iconName)
-                }
-                .tag(Tab.profile)
+            } else {
+                ProgressView()
+            }
         }
-        .task {
-            await setupUserProfileIfNeeded()
-        }
+        .task { prepareLibrary() }
     }
 
-    private func setupUserProfileIfNeeded() async {
-        if userProfiles.isEmpty {
-            let profile = UserProfile()
-            modelContext.insert(profile)
-            try? modelContext.save()
+    private func prepareLibrary() {
+        do {
+            try LearningIdentity.backfill(in: modelContext)
+            if let profile = try modelContext.fetch(FetchDescriptor<UserProfile>()).first {
+                audioManager.preferredAccent = profile.preferredAccentCode
+            } else {
+                modelContext.insert(UserProfile())
+                try modelContext.save()
+            }
+            ready = true
+        } catch {
+            modelContext.rollback()
+            setupError = error.localizedDescription
         }
     }
 }

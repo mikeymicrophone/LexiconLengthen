@@ -1,10 +1,3 @@
-//
-//  WordDetailView.swift
-//  Lexicon Lengthen
-//
-//  Created by Mike Schwab on 1/17/26.
-//
-
 import SwiftUI
 import SwiftData
 
@@ -12,398 +5,231 @@ struct WordDetailView: View {
     let word: Word
     @EnvironmentObject private var audioManager: AudioManager
     @Environment(\.modelContext) private var modelContext
+    @Query private var reading: [WordReadingMastery]
+    @Query private var writing: [WordWritingMastery]
+    @Query private var speaking: [PronunciationMastery]
 
-    @State private var readingMastery: WordReadingMastery?
-    @State private var writingMastery: WordWritingMastery?
     @State private var showingSpellingPractice = false
+    @State private var addingDefinition = false
+    @State private var definitionText = ""
+    @State private var example = ""
     @State private var isFetchingDefinition = false
-    @State private var definitionStatus: String?
+    @State private var errorMessage: String?
+
+    init(word: Word) {
+        self.word = word
+        let id = word.learningID
+        _reading = Query(filter: #Predicate { $0.wordID == id })
+        _writing = Query(filter: #Predicate { $0.wordID == id })
+        _speaking = Query(filter: #Predicate { $0.pronunciationID == id })
+    }
 
     var body: some View {
         ScrollView {
-            VStack(alignment: .leading, spacing: 20) {
-                // Header
-                VStack(alignment: .leading, spacing: 8) {
-                    Text(word.spellingText)
-                        .font(.largeTitle.bold())
-
-                    HStack {
+            VStack(alignment: .leading, spacing: 22) {
+                HStack {
+                    VStack(alignment: .leading, spacing: 4) {
+                        Text(word.spellingText)
+                            .font(.system(.largeTitle, design: .rounded, weight: .bold))
                         Text(word.partOfSpeech)
-                            .font(.subheadline)
-                            .foregroundStyle(.secondary)
-                            .padding(.horizontal, 8)
-                            .padding(.vertical, 4)
-                            .background(.secondary.opacity(0.2))
-                            .clipShape(Capsule())
-
-                        if let etymology = word.etymology {
-                            Text(etymology)
-                                .font(.caption)
-                                .foregroundStyle(.secondary)
-                        }
-
-                        Spacer()
-
-                        Button {
-                            if audioManager.isPlaying {
-                                audioManager.stopPlayback()
-                            } else {
-                                audioManager.speakText(word.spellingText)
-                            }
-                        } label: {
-                            Image(systemName: audioManager.isPlaying ? "stop.circle.fill" : "speaker.wave.2.fill")
-                                .font(.title3)
-                        }
-                        .accessibilityLabel("Speak word")
+                            .font(.headline)
+                            .foregroundStyle(.tint)
                     }
-                }
-
-                Divider()
-
-                // Reading & Writing
-                VStack(alignment: .leading, spacing: 12) {
-                    Text("Reading & Writing")
-                        .font(.headline)
-
-                    literacyRow(
-                        title: "Reading",
-                        masteryDescription: readingMastery?.masteryLevelDescription ?? "Not Started",
-                        correctCount: readingMastery?.correctCount ?? 0,
-                        incorrectCount: readingMastery?.incorrectCount ?? 0,
-                        onCorrect: { recordReading(correct: true) },
-                        onIncorrect: { recordReading(correct: false) }
-                    )
-
-                    literacyRow(
-                        title: "Writing",
-                        masteryDescription: writingMastery?.masteryLevelDescription ?? "Not Started",
-                        correctCount: writingMastery?.correctCount ?? 0,
-                        incorrectCount: writingMastery?.incorrectCount ?? 0,
-                        onCorrect: { recordWriting(correct: true) },
-                        onIncorrect: { recordWriting(correct: false) }
-                    )
-
-                    Button {
-                        showingSpellingPractice = true
-                    } label: {
-                        Label("Practice Spelling", systemImage: "pencil.and.outline")
+                    Spacer()
+                    Button("Speak word", systemImage: "speaker.wave.2.fill") {
+                        audioManager.speakText(word.spellingText)
                     }
+                    .labelStyle(.iconOnly)
                     .buttonStyle(.bordered)
+                    .buttonBorderShape(.circle)
+                    .controlSize(.large)
+                }
+                if let etymology = word.etymology {
+                    Text(etymology).font(.subheadline).foregroundStyle(.secondary)
                 }
 
-                // Pronunciations
-                if !word.pronunciations.isEmpty {
-                    VStack(alignment: .leading, spacing: 12) {
-                        Text("Pronunciations")
-                            .font(.headline)
+                definitions
+                PhoneticsView(word: word)
+                savedPronunciations
 
-                        ForEach(word.pronunciations) { pronunciation in
-                            HStack {
-                                VStack(alignment: .leading) {
-                                    if let accent = pronunciation.accentDialect {
-                                        Text(accent.name)
-                                            .font(.subheadline)
-                                    }
-                                    if let ipa = pronunciation.ipaTranscription {
-                                        Text(ipa)
-                                            .font(.body.monospaced())
-                                    }
-                                    if let respelling = pronunciation.respelling {
-                                        Text(respelling)
-                                            .font(.caption)
-                                            .foregroundStyle(.secondary)
-                                    }
-                                }
-
-                                Spacer()
-
-                                Button {
-                                    try? audioManager.play(pronunciation: pronunciation)
-                                } label: {
-                                    Image(systemName: audioManager.isPlaying ? "stop.circle.fill" : "play.circle.fill")
-                                        .font(.title)
-                                }
-                            }
-                            .padding()
-                            .background(.secondary.opacity(0.1))
-                            .clipShape(RoundedRectangle(cornerRadius: 8))
-                        }
-                    }
-                }
-
-                // Definitions
-                VStack(alignment: .leading, spacing: 12) {
-                    Text("Definitions")
-                        .font(.headline)
-
-                    if word.definitions.isEmpty {
-                        ContentUnavailableView(
-                            "No Definitions",
-                            systemImage: "text.book.closed",
-                            description: Text("You can generate one with Apple Intelligence.")
-                        )
-
-                        Button {
-                            fetchDefinition()
-                        } label: {
-                            if isFetchingDefinition {
-                                Label("Generating...", systemImage: "sparkles")
-                            } else {
-                                Label("Generate Definition", systemImage: "sparkles")
-                            }
-                        }
-                        .buttonStyle(.borderedProminent)
-                        .disabled(isFetchingDefinition)
-
-                        if let definitionStatus {
-                            Text(definitionStatus)
-                                .font(.footnote)
-                                .foregroundStyle(.secondary)
-                        }
-                    } else {
-                        ForEach(Array(word.definitions.enumerated()), id: \.element.id) { index, definition in
-                            VStack(alignment: .leading, spacing: 8) {
-                                HStack(alignment: .top) {
-                                    Text("\(index + 1).")
-                                        .font(.subheadline.bold())
-                                        .foregroundStyle(.secondary)
-
-                                    Text(definition.definitionText)
-                                        .font(.body)
-
-                                    Spacer()
-
-                                    Button {
-                                        if audioManager.isPlaying {
-                                            audioManager.stopPlayback()
-                                        } else {
-                                            audioManager.speakText(definition.definitionText)
-                                        }
-                                    } label: {
-                                        Image(systemName: audioManager.isPlaying ? "stop.circle.fill" : "speaker.wave.2.fill")
-                                    }
-                                    .accessibilityLabel("Speak definition")
-                                }
-
-                                if let example = definition.exampleSentence {
-                                    Text("\"\(example)\"")
-                                        .font(.subheadline.italic())
-                                        .foregroundStyle(.secondary)
-                                        .padding(.leading, 24)
-                                }
-
-                                HStack {
-                                    if definition.register != "neutral" {
-                                        Text(definition.register)
-                                            .font(.caption)
-                                            .padding(.horizontal, 6)
-                                            .padding(.vertical, 2)
-                                            .background(.blue.opacity(0.2))
-                                            .clipShape(Capsule())
-                                    }
-
-                                    if let domain = definition.domain {
-                                        Text(domain)
-                                            .font(.caption)
-                                            .padding(.horizontal, 6)
-                                            .padding(.vertical, 2)
-                                            .background(.green.opacity(0.2))
-                                            .clipShape(Capsule())
-                                    }
-                                }
-                                .padding(.leading, 24)
-                            }
-                            .padding()
-                            .background(.secondary.opacity(0.05))
-                            .clipShape(RoundedRectangle(cornerRadius: 8))
-                        }
-                    }
-                }
-
-                // Topics
-                if !word.topics.isEmpty {
-                    VStack(alignment: .leading, spacing: 8) {
-                        Text("Topics")
-                            .font(.headline)
-
-                        FlowLayout(spacing: 8) {
-                            ForEach(word.topics) { topic in
-                                Label(topic.name, systemImage: topic.iconName)
-                                    .font(.caption)
-                                    .padding(.horizontal, 8)
-                                    .padding(.vertical, 4)
-                                    .background(.secondary.opacity(0.2))
-                                    .clipShape(Capsule())
-                            }
-                        }
-                    }
-                }
-
-                // Points info
-                VStack(alignment: .leading, spacing: 8) {
-                    Text("Points Available")
-                        .font(.headline)
-
-                    let totalPoints = PointsCalculator.totalPotentialPoints(for: word)
-                    Text("\(totalPoints) points")
-                        .font(.title2.bold())
-                        .foregroundStyle(.orange)
-                }
-            }
-            .padding()
-        }
-        .navigationTitle(word.spellingText)
-        .navigationBarTitleDisplayMode(.inline)
-        .onChange(of: word.id) { _, _ in
-            audioManager.stopPlayback()
-            loadMastery()
-        }
-        .task {
-            loadMastery()
-        }
-        .sheet(isPresented: $showingSpellingPractice) {
-            SpellingPracticeView(word: word) { wasCorrect in
-                recordWriting(correct: wasCorrect)
-            }
-        }
-    }
-
-    private func loadMastery() {
-        let wordID = word.persistentModelID.storeIdentifier ?? ""
-        guard !wordID.isEmpty else {
-            readingMastery = nil
-            writingMastery = nil
-            return
-        }
-
-        let readingDescriptor = FetchDescriptor<WordReadingMastery>(
-            predicate: #Predicate { $0.wordID == wordID }
-        )
-        readingMastery = (try? modelContext.fetch(readingDescriptor))?.first
-
-        let writingDescriptor = FetchDescriptor<WordWritingMastery>(
-            predicate: #Predicate { $0.wordID == wordID }
-        )
-        writingMastery = (try? modelContext.fetch(writingDescriptor))?.first
-    }
-
-    private func recordReading(correct: Bool) {
-        let mastery = readingMastery ?? makeReadingMastery()
-        mastery.recordAttempt(correct: correct)
-        readingMastery = mastery
-        try? modelContext.save()
-    }
-
-    private func recordWriting(correct: Bool) {
-        let mastery = writingMastery ?? makeWritingMastery()
-        mastery.recordAttempt(correct: correct)
-        writingMastery = mastery
-        try? modelContext.save()
-    }
-
-    private func fetchDefinition() {
-        guard !isFetchingDefinition else { return }
-        isFetchingDefinition = true
-        definitionStatus = nil
-
-        Task {
-            let suggestion = await DefinitionSuggestionService.suggestDefinition(
-                word: word.spellingText,
-                partOfSpeech: word.partOfSpeech
-            )
-            await MainActor.run {
-                isFetchingDefinition = false
-                guard word.definitions.isEmpty else {
-                    definitionStatus = "Definition already exists."
-                    return
-                }
-                guard let suggestion else {
-                    definitionStatus = "No definition available."
-                    return
-                }
-                let text = suggestion.definition.trimmingCharacters(in: .whitespacesAndNewlines)
-                guard !text.isEmpty else {
-                    definitionStatus = "No definition available."
-                    return
-                }
-                if word.definitions.contains(where: { $0.definitionText == text }) {
-                    definitionStatus = "Definition already exists."
-                    return
-                }
-                let definition = Definition(
-                    word: word,
-                    definitionText: text,
-                    exampleSentence: suggestion.example,
-                    sortOrder: word.definitions.count
-                )
-                modelContext.insert(definition)
-                try? modelContext.save()
-                definitionStatus = "Definition added."
-            }
-        }
-    }
-
-    private func makeReadingMastery() -> WordReadingMastery {
-        let wordID = word.persistentModelID.storeIdentifier ?? ""
-        let mastery = WordReadingMastery(
-            wordID: wordID,
-            wordSpellingText: word.spellingText,
-            wordLetterCount: word.letterCount
-        )
-        modelContext.insert(mastery)
-        return mastery
-    }
-
-    private func makeWritingMastery() -> WordWritingMastery {
-        let wordID = word.persistentModelID.storeIdentifier ?? ""
-        let mastery = WordWritingMastery(
-            wordID: wordID,
-            wordSpellingText: word.spellingText,
-            wordLetterCount: word.letterCount
-        )
-        modelContext.insert(mastery)
-        return mastery
-    }
-
-    @ViewBuilder
-    private func literacyRow(
-        title: String,
-        masteryDescription: String,
-        correctCount: Int,
-        incorrectCount: Int,
-        onCorrect: @escaping () -> Void,
-        onIncorrect: @escaping () -> Void
-    ) -> some View {
-        VStack(alignment: .leading, spacing: 6) {
-            HStack {
-                Text(title)
-                    .font(.subheadline.bold())
-                Spacer()
-                Text(masteryDescription)
-                    .font(.caption)
-                    .foregroundStyle(.secondary)
-            }
-
-            HStack(spacing: 12) {
-                Button("Correct") {
-                    onCorrect()
+                Button {
+                    audioManager.stopPlayback()
+                    showingSpellingPractice = true
+                } label: {
+                    Label("Practice Spelling", systemImage: "pencil.line")
+                        .frame(maxWidth: .infinity)
                 }
                 .buttonStyle(.borderedProminent)
+                .controlSize(.large)
 
-                Button("Missed") {
-                    onIncorrect()
+                practice
+                if !word.topics.isEmpty {
+                    Text("Topics").font(.headline)
+                    FlowLayout {
+                        ForEach(word.topics) { topic in
+                            Label(topic.name, systemImage: topic.iconName)
+                                .padding(8)
+                                .background(.quaternary, in: .capsule)
+                        }
+                    }
                 }
-                .buttonStyle(.bordered)
-
-                Spacer()
-
-                Text("\(correctCount) correct • \(incorrectCount) missed")
-                    .font(.caption)
-                    .foregroundStyle(.secondary)
+            }
+            .frame(maxWidth: 590)
+            .padding(20)
+            .frame(maxWidth: .infinity)
+        }
+        .navigationTitle("Word Detail")
+        .navigationBarTitleDisplayMode(.inline)
+        .toolbar {
+            if audioManager.isPlaying {
+                ToolbarItem(placement: .topBarTrailing) {
+                    Button("Stop", systemImage: "stop.fill") { audioManager.stopPlayback() }
+                }
             }
         }
-        .padding()
-        .background(.secondary.opacity(0.06))
-        .clipShape(RoundedRectangle(cornerRadius: 10))
+        .onDisappear { audioManager.stopPlayback() }
+        .sheet(isPresented: $showingSpellingPractice) { SpellingPracticeView(word: word) }
+        .alert("Add Definition", isPresented: $addingDefinition) {
+            TextField("Meaning", text: $definitionText)
+            TextField("Example sentence (optional)", text: $example)
+            Button("Cancel", role: .cancel) { }
+            Button("Save") {
+                addDefinition(definitionText, example: example)
+            }
+            .disabled(definitionText.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty)
+        }
+        .alert("Couldn’t complete this action", isPresented: Binding(
+            get: { errorMessage != nil }, set: { if !$0 { errorMessage = nil } }
+        )) { } message: { Text(errorMessage ?? "") }
+        .task(id: isFetchingDefinition) {
+            guard isFetchingDefinition else { return }
+            let suggestion = await DefinitionSuggestionService.suggestDefinition(
+                word: word.spellingText, partOfSpeech: word.partOfSpeech
+            )
+            isFetchingDefinition = false
+            guard !Task.isCancelled, word.modelContext != nil, word.definitions.isEmpty else { return }
+            if let suggestion {
+                addDefinition(suggestion.definition, example: suggestion.example)
+            } else {
+                errorMessage = "Apple Intelligence couldn’t suggest a definition. You can add your own meaning and example."
+            }
+        }
+    }
+
+    private var definitions: some View {
+        VStack(alignment: .leading, spacing: 10) {
+            ForEach(word.definitions.sorted { $0.sortOrder < $1.sortOrder }) { definition in
+                HStack(alignment: .top) {
+                    VStack(alignment: .leading, spacing: 6) {
+                        Text(definition.definitionText).font(.title3)
+                        if let sentence = definition.exampleSentence {
+                            Text(sentence).italic().foregroundStyle(.secondary)
+                        }
+                        if definition.register != "neutral" || definition.domain != nil {
+                            Text([definition.register, definition.domain].compactMap { $0 }.joined(separator: " · "))
+                                .font(.caption)
+                        }
+                    }
+                    Spacer()
+                    Button("Speak definition", systemImage: "speaker.wave.2") {
+                        audioManager.speakText(definition.definitionText)
+                    }
+                    .labelStyle(.iconOnly)
+                    .frame(minWidth: 44, minHeight: 44)
+                }
+            }
+            if word.definitions.isEmpty {
+                Text("Add a meaning to practice this word in Learn.")
+                    .foregroundStyle(.secondary)
+            }
+            FlowLayout(spacing: 12) {
+                Button("Add Definition", systemImage: "plus") {
+                    definitionText = ""
+                    example = ""
+                    addingDefinition = true
+                }
+                if word.definitions.isEmpty {
+                    Button(isFetchingDefinition ? "Generating…" : "Generate Definition", systemImage: "sparkles") {
+                        isFetchingDefinition = true
+                    }
+                    .disabled(isFetchingDefinition)
+                }
+            }
+            .font(.subheadline.weight(.medium))
+        }
+    }
+
+    @ViewBuilder private var savedPronunciations: some View {
+        if !word.pronunciations.isEmpty {
+            DisclosureGroup("Saved pronunciations") {
+                ForEach(word.pronunciations) { pronunciation in
+                    Button {
+                        perform { try audioManager.play(pronunciation: pronunciation) }
+                    } label: {
+                        Label([pronunciation.accentDialect?.name, pronunciation.ipaTranscription,
+                               pronunciation.respelling, pronunciation.ttsOptimizedText]
+                            .compactMap { $0 }.joined(separator: " · "), systemImage: "speaker.wave.2")
+                    }
+                    .frame(minHeight: 44)
+                }
+            }
+        }
+    }
+
+    private var practice: some View {
+        VStack(alignment: .leading, spacing: 14) {
+            Text("Self-check")
+                .font(.system(.title2, design: .rounded, weight: .bold))
+            Text("Try each skill, then mark how it went.")
+                .foregroundStyle(.secondary)
+            check("Pronunciation", level: speaking.first?.masteryLevelDescription ?? "Not Practiced",
+                  details: "\(speaking.first?.practiceCount ?? 0) attempts") { success in
+                try PracticeService.recordPronunciation(word, successful: success, in: modelContext)
+            }
+            Divider()
+            check("Reading", level: reading.first?.masteryLevelDescription ?? "Not Started",
+                  details: "\(reading.first?.correctCount ?? 0) correct • \(reading.first?.incorrectCount ?? 0) missed") { success in
+                try PracticeService.recordReading(word, correct: success, in: modelContext)
+            }
+            Divider()
+            check("Writing", level: writing.first?.masteryLevelDescription ?? "Not Started",
+                  details: "\(writing.first?.correctCount ?? 0) correct • \(writing.first?.incorrectCount ?? 0) missed") { success in
+                try PracticeService.recordWriting(word, correct: success, in: modelContext)
+            }
+        }
+    }
+
+    private func check(_ title: String, level: String, details: String,
+                       record: @escaping (Bool) throws -> Void) -> some View {
+        VStack(alignment: .leading, spacing: 8) {
+            Text(title).font(.headline)
+            Text("\(level) · \(details)").font(.subheadline).foregroundStyle(.secondary)
+            FlowLayout {
+                Button("Correct", systemImage: "checkmark") { perform { try record(true) } }
+                    .accessibilityLabel("\(title) correct")
+                Button("Missed", systemImage: "arrow.counterclockwise") { perform { try record(false) } }
+                    .accessibilityLabel("\(title) missed")
+            }
+            .buttonStyle(.bordered)
+        }
+    }
+
+    private func addDefinition(_ text: String, example: String?) {
+        let meaning = text.trimmingCharacters(in: .whitespacesAndNewlines)
+        let sentence = example?.trimmingCharacters(in: .whitespacesAndNewlines) ?? ""
+        guard !meaning.isEmpty, !word.definitions.contains(where: { $0.definitionText == meaning }) else { return }
+        let definition = Definition(word: word, definitionText: meaning,
+                                    exampleSentence: sentence.isEmpty ? nil : sentence, sortOrder: word.definitions.count)
+        modelContext.insert(definition)
+        do {
+            try modelContext.save()
+        } catch {
+            modelContext.rollback()
+            errorMessage = error.localizedDescription
+        }
+    }
+
+    private func perform(_ action: () throws -> Void) {
+        do { try action() } catch { errorMessage = error.localizedDescription }
     }
 }

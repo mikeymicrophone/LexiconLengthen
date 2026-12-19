@@ -160,7 +160,7 @@ struct PointsCalculator {
 
         // Definition points for unmastered definitions
         for definition in word.definitions {
-            let definitionID = definition.persistentModelID.storeIdentifier ?? ""
+            let definitionID = definition.learningID
             if !masteredDefinitionIDs.contains(definitionID) {
                 remaining += pointsForDefinitionMastered(definition: definition)
             }
@@ -168,7 +168,7 @@ struct PointsCalculator {
 
         // Pronunciation points for unmastered pronunciations
         for (index, pronunciation) in word.pronunciations.enumerated() {
-            let pronunciationID = pronunciation.persistentModelID.storeIdentifier ?? ""
+            let pronunciationID = pronunciation.learningID
             if !masteredPronunciationIDs.contains(pronunciationID) {
                 remaining += pointsForPronunciationMastered(accentIndex: index)
             }

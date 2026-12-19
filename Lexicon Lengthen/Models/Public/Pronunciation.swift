@@ -12,6 +12,9 @@ import SwiftData
 /// Users can master each pronunciation independently.
 @Model
 final class Pronunciation {
+    /// A stable key for progress and sentence references, including before the first save.
+    var learningID: String = ""
+
     /// The word this pronunciation is for
     var word: Word?
 
@@ -51,6 +54,7 @@ final class Pronunciation {
         ttsOptimizedText: String? = nil,
         isApproved: Bool = false
     ) {
+        self.learningID = UUID().uuidString
         self.word = word
         self.accentDialect = accentDialect
         self.ipaTranscription = ipaTranscription

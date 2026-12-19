@@ -78,12 +78,6 @@ extension PronunciationMastery {
         practiceCount += 1
         lastPracticedAt = Date()
 
-        if successful && masteryLevel < 5 {
-            // Increment mastery level based on practice count at current level
-            let practicesNeeded = 3 + masteryLevel // More practices needed at higher levels
-            if practiceCount >= practicesNeeded {
-                masteryLevel += 1
-            }
-        }
+        masteryLevel = min(5, max(0, masteryLevel + (successful ? 1 : -1)))
     }
 }

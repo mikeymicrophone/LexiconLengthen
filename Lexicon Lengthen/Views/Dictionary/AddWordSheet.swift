@@ -15,14 +15,15 @@ struct AddWordSheet: View {
     let existingSpellings: [Spelling]
     let onSave: (Word) -> Void
 
+    @Query private var entries: [UserLexiconEntry]
+    @State private var errorMessage: String?
     @State private var spellingText = ""
     @State private var partOfSpeech = ""
     @State private var definitionText = ""
     @State private var pronunciationText = ""
-    @State private var showingDetails = false
     @State private var suggestedPartOfSpeech = "noun"
     @State private var suggestedPronunciation: String?
-    @State private var isLookingUpSuggestions = false
+    @State private var fallbackIPA: String?
     @State private var lookupTask: Task<Void, Never>?
 
     private var trimmedSpelling: String {
@@ -53,40 +54,40 @@ struct AddWordSheet: View {
                         .textInputAutocapitalization(.never)
                         .autocorrectionDisabled()
 
-                    DisclosureGroup("More details", isExpanded: $showingDetails) {
-                        VStack(alignment: .leading, spacing: 12) {
-                            TextField("Part of Speech", text: $partOfSpeech)
+                    LabeledContent("Part of speech") {
+                        HStack {
+                            TextField("Part of Speech", text: $partOfSpeech, prompt: Text(suggestedPartOfSpeech))
+                                .multilineTextAlignment(.trailing)
                                 .textInputAutocapitalization(.never)
                                 .autocorrectionDisabled()
-
-                            TextField("Pronunciation (IPA)", text: $pronunciationText)
-                                .textInputAutocapitalization(.never)
-                                .autocorrectionDisabled()
-
-                            if isLookingUpSuggestions {
-                                HStack(spacing: 8) {
-                                    ProgressView()
-                                    Text("Finding suggestions...")
+                            Menu("Choose part of speech", systemImage: "chevron.up.chevron.down") {
+                                ForEach(["noun", "verb", "adjective", "adverb", "pronoun", "preposition", "conjunction", "interjection"], id: \.self) { part in
+                                    Button(part) { partOfSpeech = part }
                                 }
-                                .font(.caption)
-                                .foregroundStyle(.secondary)
-                            } else {
-                                Text("Suggested part of speech: \(suggestedPartOfSpeech)")
-                                    .font(.caption)
-                                    .foregroundStyle(.secondary)
-                                Text("Suggested IPA: \(suggestedPronunciation ?? "unknown")")
-                                    .font(.caption)
-                                    .foregroundStyle(.secondary)
                             }
-
-                            TextField("Definition", text: $definitionText, axis: .vertical)
-                                .lineLimit(3, reservesSpace: true)
+                            .labelStyle(.iconOnly)
                         }
-                        .padding(.top, 4)
                     }
+                }
+
+                Section("Meaning") {
+                    TextField("Optional definition", text: $definitionText, axis: .vertical)
+                        .lineLimit(2...5)
+                }
+
+                Section("Pronunciation") {
+                    if let suggestedPronunciation {
+                        Text(suggestedPronunciation).font(.title3)
+                    }
+                    TextField("Custom IPA (optional)", text: $pronunciationText)
+                        .textInputAutocapitalization(.never)
+                        .autocorrectionDisabled()
                 }
             }
             .navigationTitle("Add Word")
+            .alert("Couldn’t add word", isPresented: Binding(
+                get: { errorMessage != nil }, set: { if !$0 { errorMessage = nil } }
+            )) { } message: { Text(errorMessage ?? "") }
             .toolbar {
                 ToolbarItem(placement: .cancellationAction) {
                     Button("Cancel") {
@@ -112,7 +113,6 @@ struct AddWordSheet: View {
     private func saveWord() {
         let spellingText = trimmedSpelling
         let partOfSpeech = trimmedPartOfSpeech.isEmpty ? suggestedPartOfSpeech : trimmedPartOfSpeech
-        let pronunciation = trimmedPronunciation.isEmpty ? suggestedPronunciation : trimmedPronunciation
         guard !spellingText.isEmpty, !partOfSpeech.isEmpty else { return }
 
         let spelling = existingSpellings.first(where: {
@@ -123,21 +123,31 @@ struct AddWordSheet: View {
             modelContext.insert(spelling)
         }
 
-        let word = Word(spelling: spelling, partOfSpeech: partOfSpeech)
-        modelContext.insert(word)
-        ensureLexiconEntry(for: word)
+        let word = spelling.words.first { $0.partOfSpeech.caseInsensitiveCompare(partOfSpeech) == .orderedSame }
+            ?? Word(spelling: spelling, partOfSpeech: partOfSpeech)
+        if word.modelContext == nil { modelContext.insert(word) }
+        if !LexiconWordService.isInLexicon(word, entries: entries) {
+            modelContext.insert(UserLexiconEntry(word: word))
+        }
 
-        if !trimmedDefinition.isEmpty {
-            let definition = Definition(word: word, definitionText: trimmedDefinition, sortOrder: 0)
+        if !trimmedDefinition.isEmpty, !word.definitions.contains(where: { $0.definitionText == trimmedDefinition }) {
+            let definition = Definition(word: word, definitionText: trimmedDefinition, sortOrder: word.definitions.count)
             modelContext.insert(definition)
         }
 
-        if let pronunciation, !pronunciation.isEmpty {
-            let entry = Pronunciation(word: word, ipaTranscription: pronunciation)
+        if let ipa = trimmedPronunciation.isEmpty ? fallbackIPA : trimmedPronunciation,
+           !word.pronunciations.contains(where: { $0.ipaTranscription == ipa }) {
+            let entry = Pronunciation(word: word, ipaTranscription: ipa)
             modelContext.insert(entry)
         }
 
-        try? modelContext.save()
+        do {
+            try modelContext.save()
+        } catch {
+            modelContext.rollback()
+            errorMessage = error.localizedDescription
+            return
+        }
         onSave(word)
         dismiss()
 
@@ -146,42 +156,29 @@ struct AddWordSheet: View {
         }
     }
 
-    private func ensureLexiconEntry(for word: Word) {
-        let wordID = word.persistentModelID.storeIdentifier ?? ""
-        let descriptor = FetchDescriptor<UserLexiconEntry>(
-            predicate: #Predicate { $0.wordID == wordID }
-        )
-        let existingByID = (try? modelContext.fetch(descriptor)) ?? []
-        if existingByID.contains(where: { $0.word?.id == word.id }) {
-            return
-        }
-        let entry = UserLexiconEntry(wordID: wordID, word: word)
-        modelContext.insert(entry)
-    }
-
     private func scheduleLookup() {
         lookupTask?.cancel()
 
         let spelling = trimmedSpelling
-        guard spelling.count >= 2 else {
-            suggestedPartOfSpeech = "noun"
-            suggestedPronunciation = nil
-            isLookingUpSuggestions = false
-            return
-        }
+        suggestedPartOfSpeech = "noun"
+        suggestedPronunciation = nil
+        fallbackIPA = nil
+        guard !spelling.isEmpty else { return }
 
         lookupTask = Task {
-            try? await Task.sleep(nanoseconds: 350_000_000)
+            try? await Task.sleep(for: .milliseconds(350))
             guard !Task.isCancelled else { return }
-            await MainActor.run { isLookingUpSuggestions = true }
+            let local = await PhoneticService.shared.lookup(spelling)
+            guard !Task.isCancelled else { return }
+            if !local.isEmpty {
+                suggestedPronunciation = local.map { "/\($0.ipa)/" }.joined(separator: "  ")
+            }
             let suggestion = await PartOfSpeechResolver.shared.lookup(for: spelling)
             guard !Task.isCancelled else { return }
-            await MainActor.run {
-                if spelling == trimmedSpelling {
-                    suggestedPartOfSpeech = suggestion.partOfSpeech ?? "noun"
-                    suggestedPronunciation = suggestion.ipa
-                }
-                isLookingUpSuggestions = false
+            suggestedPartOfSpeech = suggestion.partOfSpeech ?? "noun"
+            if local.isEmpty {
+                fallbackIPA = suggestion.ipa
+                suggestedPronunciation = suggestion.ipa
             }
         }
     }

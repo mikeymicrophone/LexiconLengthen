@@ -17,6 +17,7 @@ struct DeviceWordLibraryView: View {
 
     @State private var showOnlyNotInLexicon = true
     @State private var searchText = ""
+    @State private var statusMessage: String?
 
     private var lexiconIDs: Set<Word.ID> {
         Set(lexiconEntries.compactMap { $0.word?.id })
@@ -24,12 +25,13 @@ struct DeviceWordLibraryView: View {
 
     private var filteredWords: [Word] {
         let trimmed = searchText.trimmingCharacters(in: .whitespacesAndNewlines)
+        let members = lexiconIDs
         return words
             .filter { word in
                 let matchesSearch = trimmed.isEmpty ||
                 word.spellingText.localizedCaseInsensitiveContains(trimmed) ||
                 word.partOfSpeech.localizedCaseInsensitiveContains(trimmed)
-                let matchesLexicon = !showOnlyNotInLexicon || !lexiconIDs.contains(word.id)
+                let matchesLexicon = !showOnlyNotInLexicon || !members.contains(word.id)
                 return matchesSearch && matchesLexicon
             }
             .sorted {
@@ -45,14 +47,31 @@ struct DeviceWordLibraryView: View {
     var body: some View {
         NavigationStack {
             List {
-                if filteredWords.isEmpty {
-                    ContentUnavailableView(
-                        "No Words",
-                        systemImage: "books.vertical",
-                        description: Text("Try changing the filter.")
-                    )
+                if searchText.isEmpty || statusMessage != nil {
+                    Section {
+                        Button("Try Starter Words", systemImage: "leaf.fill") {
+                            do {
+                                try StarterWords.add(to: modelContext)
+                                statusMessage = "All 12 starter words are in your dictionary."
+                            } catch {
+                                statusMessage = error.localizedDescription
+                            }
+                        }
+                    } footer: {
+                        Text(statusMessage ?? "Add 12 nature words with definitions and examples.")
+                    }
+                }
+                let results = filteredWords
+                let members = lexiconIDs
+                if results.isEmpty {
+                    if !searchText.isEmpty {
+                        ContentUnavailableView.search(text: searchText)
+                    } else if !words.isEmpty {
+                        ContentUnavailableView("All words added", systemImage: "checkmark.circle",
+                            description: Text("Turn off the filter to see your full library."))
+                    }
                 } else {
-                    ForEach(filteredWords) { word in
+                    ForEach(results) { word in
                         HStack {
                             VStack(alignment: .leading) {
                                 Text(word.spellingText)
@@ -62,7 +81,7 @@ struct DeviceWordLibraryView: View {
                                     .foregroundStyle(.secondary)
                             }
                             Spacer()
-                            if lexiconIDs.contains(word.id) {
+                            if members.contains(word.id) {
                                 Image(systemName: "checkmark.circle.fill")
                                     .foregroundStyle(.green)
                             } else {
@@ -96,11 +115,12 @@ struct DeviceWordLibraryView: View {
     }
 
     private func addToLexicon(_ word: Word) {
-        guard !lexiconIDs.contains(word.id) else { return }
-        let wordID = word.persistentModelID.storeIdentifier ?? ""
-        guard !wordID.isEmpty else { return }
-        let entry = UserLexiconEntry(wordID: wordID, word: word)
-        modelContext.insert(entry)
-        try? modelContext.save()
+        do {
+            statusMessage = nil
+            try LexiconWordService.addToLexicon(word, entries: lexiconEntries, in: modelContext)
+        } catch {
+            modelContext.rollback()
+            statusMessage = error.localizedDescription
+        }
     }
 }

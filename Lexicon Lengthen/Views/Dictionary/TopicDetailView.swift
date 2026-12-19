@@ -201,10 +201,9 @@ struct TopicDetailView: View {
     }
 
     private func ensureLexiconEntry(for word: Word, existingIDs: inout Set<Word.ID>) {
-        let wordID = word.persistentModelID.storeIdentifier ?? ""
         guard !existingIDs.contains(word.id) else { return }
         existingIDs.insert(word.id)
-        let entry = UserLexiconEntry(wordID: wordID, word: word)
+        let entry = UserLexiconEntry(word: word)
         modelContext.insert(entry)
     }
 
