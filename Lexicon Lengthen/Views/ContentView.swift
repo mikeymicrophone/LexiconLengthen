@@ -10,6 +10,7 @@ import SwiftData
 
 struct ContentView: View {
     @Environment(\.modelContext) private var modelContext
+    @Environment(\.scenePhase) private var scenePhase
     @EnvironmentObject private var audioManager: AudioManager
     @State private var ready = false
     @State private var setupError: String?
@@ -36,6 +37,9 @@ struct ContentView: View {
             }
         }
         .task { prepareLibrary() }
+        .task(id: scenePhase) {
+            if scenePhase == .active { await audioManager.monitorVoices() }
+        }
     }
 
     private func prepareLibrary() {

@@ -6,6 +6,10 @@
 	objectVersion = 77;
 	objects = {
 
+/* Begin PBXBuildFile section */
+		8E3F2ACC44574DD98B020E01 /* SpeechRuntime in Frameworks */ = {isa = PBXBuildFile; productRef = 8E3F2ACC44574DD98B020E02 /* SpeechRuntime */; };
+/* End PBXBuildFile section */
+
 /* Begin PBXContainerItemProxy section */
 		536AD0C12F1BF91B0075BD37 /* PBXContainerItemProxy */ = {
 			isa = PBXContainerItemProxy;
@@ -65,6 +69,7 @@
 			isa = PBXFrameworksBuildPhase;
 			buildActionMask = 2147483647;
 			files = (
+				8E3F2ACC44574DD98B020E01 /* SpeechRuntime in Frameworks */,
 			);
 			runOnlyForDeploymentPostprocessing = 0;
 		};
@@ -115,6 +120,7 @@
 				536AD0AB2F1BF9190075BD37 /* Sources */,
 				536AD0AC2F1BF9190075BD37 /* Frameworks */,
 				536AD0AD2F1BF9190075BD37 /* Resources */,
+				B10D274B3089B01D003083CF /* Bundle Kokoro voices */,
 			);
 			buildRules = (
 			);
@@ -125,6 +131,7 @@
 			);
 			name = "Lexicon Lengthen";
 			packageProductDependencies = (
+				8E3F2ACC44574DD98B020E02 /* SpeechRuntime */,
 			);
 			productName = "Lexicon Lengthen";
 			productReference = 536AD0AF2F1BF9190075BD37 /* Lexicon Lengthen.app */;
@@ -208,6 +215,9 @@
 			);
 			mainGroup = 536AD0A62F1BF9190075BD37;
 			minimizedProjectReferenceProxies = 1;
+			packageReferences = (
+				8E3F2ACC44574DD98B020E03 /* XCLocalSwiftPackageReference "Packages/ONNXRuntime" */,
+			);
 			preferredProjectObjectVersion = 77;
 			productRefGroup = 536AD0B02F1BF9190075BD37 /* Products */;
 			projectDirPath = "";
@@ -243,6 +253,30 @@
 			runOnlyForDeploymentPostprocessing = 0;
 		};
 /* End PBXResourcesBuildPhase section */
+
+/* Begin PBXShellScriptBuildPhase section */
+		B10D274B3089B01D003083CF /* Bundle Kokoro voices */ = {
+			isa = PBXShellScriptBuildPhase;
+			buildActionMask = 2147483647;
+			files = (
+			);
+			inputPaths = (
+				"$(SRCROOT)/Scripts/prepare-kokoro.sh",
+			);
+			name = "Bundle Kokoro voices";
+			outputPaths = (
+				"$(TARGET_BUILD_DIR)/$(UNLOCALIZED_RESOURCES_FOLDER_PATH)/kokoro.onnx",
+				"$(TARGET_BUILD_DIR)/$(UNLOCALIZED_RESOURCES_FOLDER_PATH)/af_heart.bin",
+				"$(TARGET_BUILD_DIR)/$(UNLOCALIZED_RESOURCES_FOLDER_PATH)/am_michael.bin",
+				"$(DERIVED_FILE_DIR)/model_quantized.onnx",
+				"$(DERIVED_FILE_DIR)/af_heart.bin",
+				"$(DERIVED_FILE_DIR)/am_michael.bin",
+			);
+			runOnlyForDeploymentPostprocessing = 0;
+			shellPath = /bin/sh;
+			shellScript = "/bin/sh \"$SCRIPT_INPUT_FILE_0\"\n";
+		};
+/* End PBXShellScriptBuildPhase section */
 
 /* Begin PBXSourcesBuildPhase section */
 		536AD0AB2F1BF9190075BD37 /* Sources */ = {
@@ -630,6 +664,20 @@
 			defaultConfigurationName = Release;
 		};
 /* End XCConfigurationList section */
+
+/* Begin XCLocalSwiftPackageReference section */
+		8E3F2ACC44574DD98B020E03 /* XCLocalSwiftPackageReference "Packages/ONNXRuntime" */ = {
+			isa = XCLocalSwiftPackageReference;
+			relativePath = Packages/ONNXRuntime;
+		};
+/* End XCLocalSwiftPackageReference section */
+
+/* Begin XCSwiftPackageProductDependency section */
+		8E3F2ACC44574DD98B020E02 /* SpeechRuntime */ = {
+			isa = XCSwiftPackageProductDependency;
+			productName = SpeechRuntime;
+		};
+/* End XCSwiftPackageProductDependency section */
 	};
 	rootObject = 536AD0A72F1BF9190075BD37 /* Project object */;
 }

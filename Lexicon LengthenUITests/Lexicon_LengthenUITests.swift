@@ -16,6 +16,7 @@ final class Lexicon_LengthenUITests: XCTestCase {
 
     private func launch() -> XCUIApplication {
         continueAfterFailure = false
+        XCUIDevice.shared.orientation = .portrait
         let app = XCUIApplication()
         app.launchArguments = ["-inMemoryLibrary"]
         app.launch()
@@ -32,10 +33,26 @@ final class Lexicon_LengthenUITests: XCTestCase {
         tap(app.buttons["word-butterfly"])
         let syllable = app.buttons["Syllable 1, but"]
         XCTAssertTrue(syllable.waitForExistence(timeout: 5))
+        tap(app.buttons["word-voice"])
+        tap(app.buttons["Michael (AI)"])
         snapshot(app, name: "Sounds")
+        tap(app.buttons["Speak word"])
+        tap(app.buttons["Slow"])
+        tap(app.buttons["By syllable"])
+        XCTAssertTrue(app.buttons["Stop"].waitForExistence(timeout: 2))
+        snapshot(app, name: "Syllables")
+        XCTAssertTrue(app.buttons["Stop"].waitForNonExistence(timeout: 6))
+        tap(app.buttons["By syllable"])
+        tap(app.buttons["Stop"])
+        XCTAssertFalse(app.buttons["Stop"].exists)
         tap(syllable)
         tap(app.buttons.matching(NSPredicate(format: "label BEGINSWITH 'Sound 1,'")).firstMatch)
         tap(app.buttons["Practice Spelling"])
+        tap(app.buttons["Play Word"])
+        let practice = app.scrollViews.containing(.button, identifier: "Play Word")
+        tap(practice.buttons["Slow"])
+        XCTAssertFalse(practice.staticTexts["butterfly"].exists)
+        snapshot(app, name: "Spelling")
         let spelling = app.textFields["Type the spelling"]
         tap(spelling)
         spelling.typeText("butterfly")
@@ -52,7 +69,13 @@ final class Lexicon_LengthenUITests: XCTestCase {
 
         tap(app.tabBars.buttons["Learn"])
         snapshot(app, name: "Learn")
+        tap(app.buttons["Browse"])
+        tap(app.buttons["Listen"])
+        tap(app.buttons["Slow"])
+        tap(app.buttons["Next"])
+        tap(app.buttons["Done"])
         tap(app.buttons["Start Review Session"])
+        tap(app.buttons["Slow"])
         for index in 0..<5 {
             tap(app.buttons["Show Definition"])
             if index == 0 { snapshot(app, name: "Review") }
@@ -61,6 +84,33 @@ final class Lexicon_LengthenUITests: XCTestCase {
         XCTAssertTrue(app.staticTexts["4 of 5 correct"].waitForExistence(timeout: 3))
         tap(app.buttons["Done"])
         XCTAssertTrue(app.staticTexts["7 cards ready"].waitForExistence(timeout: 5))
+    }
+
+    func testVoicePreviews() {
+        let app = launch()
+        tap(app.buttons["Try Starter Words"])
+        tap(app.tabBars.buttons["Profile"])
+        let preview = app.buttons["Preview Voice"]
+        // Keep the accent picker and the preview together between the bars in landscape.
+        let start = app.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.75))
+        let end = app.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.43))
+        for _ in 0..<8 {
+            if preview.exists, preview.isHittable, preview.frame.midY < app.frame.height * 0.8 { break }
+            start.press(forDuration: 0.05, thenDragTo: end, withVelocity: .fast, thenHoldForDuration: 0.2)
+        }
+        snapshot(app, name: "Voices")
+        tap(preview)
+        tap(app.buttons["Slow"])
+        tap(app.buttons["word-voice"])
+        tap(app.buttons["Heart (AI)"])
+        tap(preview)
+        tap(app.buttons["speech-accent"])
+        tap(app.buttons["United Kingdom"])
+        tap(preview)
+        tap(app.buttons["speech-voice"])
+        XCTAssertTrue(app.buttons["Automatic"].waitForExistence(timeout: 3))
+        snapshot(app, name: "VoiceChoices")
+        tap(app.buttons["Automatic"])
     }
 
     func testPersonalWordAndRemovingOneEntry() {

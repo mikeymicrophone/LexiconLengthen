@@ -97,9 +97,13 @@ struct ProfileTab: View {
 
     @ViewBuilder private func settings(_ profile: UserProfile) -> some View {
         Section {
-            Picker("English voice", selection: Binding(
+            Picker("Accent", selection: Binding(
                 get: { profile.preferredAccentCode ?? "en-US" },
-                set: { profile.preferredAccentCode = $0; saveSettings(profile) }
+                set: { accent in
+                    audioManager.stopPlayback()
+                    profile.preferredAccentCode = accent
+                    saveSettings(profile)
+                }
             )) {
                 Text("United States").tag("en-US")
                 Text("United Kingdom").tag("en-GB")
@@ -107,13 +111,34 @@ struct ProfileTab: View {
                 Text("Ireland").tag("en-IE")
                 Text("South Africa").tag("en-ZA")
             }
-            Button("Preview Voice", systemImage: "speaker.wave.2") {
-                audioManager.speakText("The curious rabbit jumps quickly.")
+            .accessibilityIdentifier("speech-accent")
+            if audioManager.usesUSAccent {
+                WordVoicePicker()
             }
+            Picker("System voice", selection: $audioManager.selectedVoiceID) {
+                Text("Automatic").tag(String?.none)
+                ForEach(audioManager.englishVoices) { voice in
+                    Text(voice.label).tag(Optional(voice.id))
+                }
+            }
+            .accessibilityIdentifier("speech-voice")
+            PronunciationButtons(text: "butterfly", title: "Preview Voice")
+                .buttonStyle(.bordered)
+                .controlSize(.large)
         } header: {
             Text("Speech")
         } footer: {
-            Text("This voice reads words and definitions. The sound guide uses US English.")
+            VStack(alignment: .leading, spacing: 6) {
+                if audioManager.usesUSAccent {
+                    Text("Heart and Michael pronounce US English words on this device. Try “butterfly” at both speeds.")
+                    Text("The system voice reads definitions, sentences, syllables, and words without a phonetic entry.")
+                } else {
+                    Text("The system voice reads words and definitions in your accent. The sound guide uses US English.")
+                }
+                if audioManager.selectedVoiceID == nil, let voice = audioManager.englishVoices.first {
+                    Text("Automatic selects \(voice.label).")
+                }
+            }
         }
         Section {
             NavigationLink("Pronunciation dictionary credits") {
@@ -123,6 +148,31 @@ struct ProfileTab: View {
                 .navigationTitle("Dictionary credits")
                 .navigationBarTitleDisplayMode(.inline)
             }
+            NavigationLink("AI voice credits") {
+                List {
+                    Text("Heart and Michael use Kokoro by hexgrad, with the ONNX Community model and Microsoft ONNX Runtime.")
+                    if let url = URL(string: "https://huggingface.co/onnx-community/Kokoro-82M-v1.0-ONNX") {
+                        Link("Kokoro 82M v1.0", destination: url)
+                    }
+                    license("Kokoro · Apache 2.0", file: "kokoro-license")
+                    license("ONNX Runtime", file: "onnxruntime-license")
+                    license("Third-party notices", file: "onnxruntime-third-party-notices")
+                }
+                .navigationTitle("AI voice credits")
+            }
+        }
+    }
+
+    private func license(_ title: String, file: String) -> some View {
+        NavigationLink(title) {
+            ScrollView {
+                if let url = Bundle.main.url(forResource: file, withExtension: "txt"),
+                   let text = try? String(contentsOf: url, encoding: .utf8) {
+                    Text(verbatim: text).font(.footnote).padding().textSelection(.enabled)
+                }
+            }
+            .navigationTitle(title)
+            .navigationBarTitleDisplayMode(.inline)
         }
     }
 

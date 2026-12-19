@@ -84,11 +84,10 @@ struct ReviewSessionView: View {
                 .accessibilityAddTraits(.isHeader)
             Text(card.word.partOfSpeech)
                 .foregroundStyle(.secondary)
-            Button("Listen", systemImage: "speaker.wave.2") {
-                audioManager.speakText(card.word.spellingText, ipa: card.word.pronunciations.first?.ipaTranscription)
-            }
-            .buttonStyle(.bordered)
-            .tint(.indigo)
+            PronunciationButtons(text: card.word.spellingText, ipa: card.word.pronunciations.first?.ipaTranscription)
+                .buttonStyle(.bordered)
+                .controlSize(.large)
+                .tint(.indigo)
 
             if let definition = card.definition, revealed {
                 Divider()
@@ -155,7 +154,7 @@ struct ReviewSessionView: View {
                 ForEach(missed) { card in
                     VStack(spacing: 6) {
                         Button(card.word.spellingText, systemImage: "speaker.wave.2") {
-                            audioManager.speakText(card.word.spellingText, ipa: card.word.pronunciations.first?.ipaTranscription)
+                            audioManager.speakWord(card.word.spellingText, ipa: card.word.pronunciations.first?.ipaTranscription)
                         }
                         .font(.headline)
                         if let definition = card.definition {

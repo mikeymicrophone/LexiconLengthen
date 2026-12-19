@@ -14,39 +14,13 @@ struct PhoneticsView: View {
     private var languageCode: String { isDictionaryReading ? "en-US" : "en" }
 
     var body: some View {
-        VStack(alignment: .leading, spacing: 12) {
-            HStack {
-                Text("How to say it")
-                    .font(.headline)
-                    .accessibilityAddTraits(.isHeader)
-                Spacer()
-                if let readings, !readings.isEmpty {
-                    Text(isDictionaryReading ? "US English" : "Saved IPA")
-                        .font(.subheadline)
-                        .foregroundStyle(.secondary)
-                }
-            }
-
-            if let readings {
-                if let reading = selected ?? readings.first {
-                    playback(for: reading, readings: readings)
-                    if reading.syllables.count > 1 {
-                        syllables(for: reading)
-                    }
-                    sounds(for: reading)
-                } else {
-                    Button("Listen slowly", systemImage: "tortoise") {
-                        audio.speakText(word.spellingText, rate: 0.35)
-                    }
-                    .buttonStyle(.bordered)
-                    .controlSize(.large)
-                }
-            } else {
+        VStack(alignment: .leading, spacing: 0) {
+            if let readings, let reading = selected ?? readings.first {
+                guide(for: reading, readings: readings)
+            } else if readings == nil {
                 ProgressView("Finding sounds…")
             }
         }
-        .padding()
-        .background(.indigo.opacity(0.06), in: .rect(cornerRadius: 18))
         .task(id: word.spellingText) {
             selected = nil
             selectedSound = nil
@@ -62,10 +36,39 @@ struct PhoneticsView: View {
         }
     }
 
+    private func guide(for reading: PhoneticBreakdown, readings: [PhoneticBreakdown]) -> some View {
+        VStack(alignment: .leading, spacing: 12) {
+            HStack {
+                Text("How to say it")
+                    .font(.headline)
+                    .accessibilityAddTraits(.isHeader)
+                Spacer()
+                if isDictionaryReading && audio.usesUSAccent {
+                    WordVoicePicker()
+                        .pickerStyle(.menu)
+                        .labelsHidden()
+                        .font(.subheadline)
+                } else {
+                    Text(isDictionaryReading ? "US English" : "Saved IPA")
+                        .font(.subheadline)
+                        .foregroundStyle(.secondary)
+                }
+            }
+
+            playback(for: reading, readings: readings)
+            if reading.syllables.count > 1 {
+                syllables(for: reading)
+            }
+            sounds(for: reading)
+        }
+        .padding()
+        .background(.indigo.opacity(0.06), in: .rect(cornerRadius: 18))
+    }
+
     private func playback(for reading: PhoneticBreakdown, readings: [PhoneticBreakdown]) -> some View {
         HStack {
             Button {
-                audio.speakText(word.spellingText, languageCode: languageCode, rate: 0.4, ipa: reading.speechIPA)
+                audio.speakWord(word.spellingText, languageCode: languageCode, slow: true, reading: reading)
             } label: {
                 Label("/\(reading.ipa)/", systemImage: "speaker.wave.2.fill")
                     .font(.title3)
@@ -74,6 +77,7 @@ struct PhoneticsView: View {
             .tint(.indigo)
             .accessibilityLabel("Hear \(word.spellingText)")
             .accessibilityValue("IPA \(reading.ipa)")
+            .accessibilityHint("Play this pronunciation slowly.")
 
             if readings.count > 1 {
                 Spacer()
@@ -93,15 +97,27 @@ struct PhoneticsView: View {
 
     private func syllables(for reading: PhoneticBreakdown) -> some View {
         VStack(alignment: .leading, spacing: 6) {
-            Text("\(reading.syllables.count) syllables")
-                .font(.subheadline.weight(.semibold))
+            HStack {
+                Text("\(reading.syllables.count) syllables")
+                    .font(.subheadline.weight(.semibold))
+                Spacer()
+                Button("By syllable", systemImage: "play.fill") {
+                    selectedSound = nil
+                    audio.speakSyllables(reading.syllables, languageCode: languageCode)
+                }
+                .font(.subheadline.weight(.medium))
+                .frame(minHeight: 44)
+                .tint(.indigo)
+                .accessibilityHint("Hear each syllable in order with a pause in between.")
+            }
             FlowLayout {
                 ForEach(reading.syllables.indices, id: \.self) { index in
                     let syllable = reading.syllables[index]
                     let text = syllable.letters ?? syllable.ipa
+                    let playing = audio.activeSyllable == index
                     Button {
                         selectedSound = nil
-                        audio.speakText(text, languageCode: languageCode, rate: 0.35, ipa: syllable.ipa)
+                        audio.speakText(text, languageCode: languageCode, rate: AudioManager.slowRate, ipa: syllable.ipa)
                     } label: {
                         Text(text)
                             .font(.system(.title3, design: .rounded))
@@ -110,6 +126,11 @@ struct PhoneticsView: View {
                             .padding(.horizontal, 12)
                             .frame(minWidth: 44, minHeight: 44)
                             .background(.indigo.opacity(syllable.isStressed ? 0.18 : 0.08), in: .rect(cornerRadius: 12))
+                            .overlay {
+                                if playing {
+                                    RoundedRectangle(cornerRadius: 12).stroke(.indigo, lineWidth: 3)
+                                }
+                            }
                     }
                     .buttonStyle(.plain)
                     .accessibilityLabel("Syllable \(index + 1), \(text)")

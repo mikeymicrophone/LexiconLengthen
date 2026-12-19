@@ -20,18 +20,38 @@ final class AudioManager: NSObject, ObservableObject {
     @Published var playbackProgress: Double = 0
     @Published var recordingDuration: TimeInterval = 0
     @Published var preferredAccent: String?
+    @Published private(set) var activeSyllable: Int?
+    @Published private(set) var preparingWord = false
+    @Published var wordVoice: WordVoice {
+        didSet {
+            stopPlayback()
+            defaults.set(wordVoice.rawValue, forKey: Self.wordVoiceKey)
+        }
+    }
+    @Published private var installedVoices: [String: [SpeechVoice]] = [:]
+    @Published private var voiceIDs: [String: String]
 
     // MARK: - Private Properties
 
     private var audioPlayer: AVAudioPlayer?
     private var audioRecorder: AVAudioRecorder?
     private var speechSynthesizer: AVSpeechSynthesizer?
+    private var syllableCount = 0
+    private var synthesis: Task<Void, Never>?
+    private let wordCache = NSCache<NSString, NSData>()
     private var progressTimer: Timer?
+    private let defaults: UserDefaults
+    private static let voicesKey = "selectedSpeechVoices"
+    private static let wordVoiceKey = "usWordVoice"
 
     // MARK: - Initialization
 
-    nonisolated override init() {
+    init(defaults: UserDefaults = .standard) {
+        self.defaults = defaults
+        wordVoice = defaults.string(forKey: Self.wordVoiceKey).flatMap(WordVoice.init) ?? .heart
+        voiceIDs = defaults.dictionary(forKey: Self.voicesKey) as? [String: String] ?? [:]
         super.init()
+        wordCache.totalCostLimit = 4 * 1024 * 1024
     }
 
     // MARK: - Audio Session Configuration
@@ -48,26 +68,21 @@ final class AudioManager: NSObject, ObservableObject {
     /// Plays audio from data
     func play(data: Data) throws {
         stopPlayback()
-
-        audioPlayer = try AVAudioPlayer(data: data)
-        audioPlayer?.delegate = self
-        audioPlayer?.prepareToPlay()
-        audioPlayer?.play()
-
-        isPlaying = true
+        try startPlayer(AVAudioPlayer(data: data))
         startProgressTracking()
+    }
+
+    private func startPlayer(_ player: AVAudioPlayer) throws {
+        player.delegate = self
+        guard player.play() else { throw AudioManagerError.cannotPlay }
+        audioPlayer = player
+        isPlaying = true
     }
 
     /// Plays audio from a URL
     func play(url: URL) throws {
         stopPlayback()
-
-        audioPlayer = try AVAudioPlayer(contentsOf: url)
-        audioPlayer?.delegate = self
-        audioPlayer?.prepareToPlay()
-        audioPlayer?.play()
-
-        isPlaying = true
+        try startPlayer(AVAudioPlayer(contentsOf: url))
         startProgressTracking()
     }
 
@@ -77,7 +92,7 @@ final class AudioManager: NSObject, ObservableObject {
             try play(data: audioData)
         } else if let ttsText = pronunciation.ttsOptimizedText ?? pronunciation.word?.spellingText {
             let languageCode = pronunciation.accentDialect?.language?.code ?? "en"
-            speakText(ttsText, languageCode: languageCode, ipa: pronunciation.ipaTranscription)
+            speakWord(ttsText, languageCode: languageCode, ipa: pronunciation.ipaTranscription)
         }
     }
 
@@ -91,10 +106,14 @@ final class AudioManager: NSObject, ObservableObject {
 
     /// Stops current playback
     func stopPlayback() {
+        synthesis?.cancel()
+        synthesis = nil
+        preparingWord = false
         audioPlayer?.stop()
         audioPlayer = nil
         speechSynthesizer?.stopSpeaking(at: .immediate)
         speechSynthesizer = nil
+        activeSyllable = nil
         isPlaying = false
         playbackProgress = 0
         stopProgressTracking()
@@ -118,22 +137,131 @@ final class AudioManager: NSObject, ObservableObject {
 
     // MARK: - Text-to-Speech
 
-    /// Speaks text using system TTS
+    static let slowRate: Float = 0.27
+
+    var usesUSAccent: Bool { localeCode(for: "en") == "en-US" }
+
+    func speakWord(
+        _ text: String, languageCode: String = "en", slow: Bool = false,
+        ipa: String? = nil, reading: PhoneticBreakdown? = nil
+    ) {
+        let rate = slow ? Self.slowRate : AVSpeechUtteranceDefaultSpeechRate
+        let notation = reading?.speechIPA ?? ipa
+        guard localeCode(for: languageCode) == "en-US", wordVoice != .system else {
+            speakText(text, languageCode: languageCode, rate: rate, ipa: notation)
+            return
+        }
+
+        stopPlayback()
+        let voice = wordVoice
+        let key = "\(voice.rawValue)\n\(text)\n\(reading?.ipa ?? ipa ?? "")" as NSString
+        isPlaying = true
+        preparingWord = true
+        synthesis = Task {
+            do {
+                let data: Data
+                if let cached = wordCache.object(forKey: key) {
+                    data = cached as Data
+                } else {
+                    guard let clip = try await KokoroSynthesizer.shared.pronunciation(
+                        text, voice: voice, ipa: ipa, reading: reading
+                    ) else { throw AudioManagerError.cannotPlay }
+                    data = clip
+                    wordCache.setObject(clip as NSData, forKey: key, cost: clip.count)
+                }
+                try Task.checkCancellation()
+                let player = try await Self.prepareWord(data, slow: slow)
+                try Task.checkCancellation()
+                try startPlayer(player)
+                preparingWord = false
+                synthesis = nil
+            } catch {
+                guard !Task.isCancelled else { return }
+                speakText(text, languageCode: languageCode, rate: rate, ipa: notation)
+            }
+        }
+    }
+
+    // Preparing a player can activate the audio session synchronously.
+    @concurrent private static func prepareWord(_ data: Data, slow: Bool) async throws -> sending AVAudioPlayer {
+        let player = try AVAudioPlayer(data: data)
+        if slow {
+            // Slowing the recording preserves pitch and avoids extra sounds from slower synthesis.
+            player.enableRate = true
+            player.rate = 0.75
+        }
+        guard player.prepareToPlay() else { throw AudioManagerError.cannotPlay }
+        return player
+    }
+
+    func monitorVoices() async {
+        let changes = NotificationCenter.default.notifications(named: AVSpeechSynthesizer.availableVoicesDidChangeNotification)
+        await refreshVoices()
+        for await _ in changes { await refreshVoices() }
+    }
+
+    func refreshVoices() async {
+        let voices = await SpeechVoice.installed()
+        if !Task.isCancelled { installedVoices = voices }
+    }
+
+    var englishVoices: [SpeechVoice] {
+        installedVoices[localeCode(for: "en")] ?? []
+    }
+
+    var selectedVoiceID: String? {
+        get {
+            let id = voiceIDs[localeCode(for: "en")]
+            return englishVoices.first { $0.id == id }?.id
+        }
+        set {
+            stopPlayback()
+            voiceIDs[localeCode(for: "en")] = newValue
+            defaults.set(voiceIDs, forKey: Self.voicesKey)
+        }
+    }
+
+    func voice(for languageCode: String = "en", forIPA: Bool = false) -> AVSpeechSynthesisVoice? {
+        let locale = localeCode(for: languageCode)
+        let choice = SpeechVoice.resolve(in: installedVoices[locale] ?? [], preferredID: voiceIDs[locale], forIPA: forIPA)
+        return choice.flatMap { AVSpeechSynthesisVoice(identifier: $0.id) } ?? AVSpeechSynthesisVoice(language: locale)
+    }
+
     func speakText(
         _ text: String,
         languageCode: String = "en",
         rate: Float = AVSpeechUtteranceDefaultSpeechRate,
         ipa: String? = nil
     ) {
+        speak([utterance(text, languageCode: languageCode, rate: rate, ipa: ipa)])
+    }
+
+    func speakSyllables(_ syllables: [PhoneticBreakdown.Syllable], languageCode: String) {
+        let parts = syllables.map { syllable in
+            utterance(syllable.letters ?? syllable.ipa, languageCode: languageCode, rate: Self.slowRate, ipa: syllable.ipa)
+        }
+        for part in parts.dropLast() { part.postUtteranceDelay = 0.22 }
+        speak(parts)
+    }
+
+    private func speak(_ parts: [AVSpeechUtterance]) {
         stopPlayback()
+        guard !parts.isEmpty else { return }
+        let synthesizer = AVSpeechSynthesizer()
+        speechSynthesizer = synthesizer
+        synthesizer.delegate = self
+        syllableCount = parts.count
+        activeSyllable = parts.count > 1 ? 0 : nil
+        isPlaying = true
+        for part in parts { synthesizer.speak(part) }
+    }
 
-        speechSynthesizer = AVSpeechSynthesizer()
-        speechSynthesizer?.delegate = self
-
+    func utterance(_ text: String, languageCode: String, rate: Float, ipa: String?) -> AVSpeechUtterance {
         let utterance: AVSpeechUtterance
-        if let ipa = ipa?.trimmingCharacters(in: CharacterSet(charactersIn: "/[] ")), !ipa.isEmpty {
+        let ipa = ipa?.trimmingCharacters(in: CharacterSet(charactersIn: "/[] "))
+        if let ipa, !ipa.isEmpty {
             // US speech voices repeat the vowel in words like “bird” if the length mark is sent.
-            let notation = voiceIdentifier(for: languageCode) == "en-US"
+            let notation = localeCode(for: languageCode) == "en-US"
                 ? ipa.replacingOccurrences(of: "ː", with: "") : ipa
             let attributed = NSAttributedString(
                 string: text,
@@ -144,14 +272,11 @@ final class AudioManager: NSObject, ObservableObject {
             utterance = AVSpeechUtterance(string: text)
         }
         utterance.rate = rate
-        utterance.voice = AVSpeechSynthesisVoice(language: voiceIdentifier(for: languageCode))
-
-        speechSynthesizer?.speak(utterance)
-        isPlaying = true
+        utterance.voice = voice(for: languageCode, forIPA: ipa?.isEmpty == false)
+        return utterance
     }
 
-    /// Maps language codes to voice identifiers
-    private func voiceIdentifier(for languageCode: String) -> String {
+    private func localeCode(for languageCode: String) -> String {
         switch languageCode {
         case "en": return preferredAccent ?? "en-US"
         case "es": return "es-ES"
@@ -163,13 +288,6 @@ final class AudioManager: NSObject, ObservableObject {
         case "zh": return "zh-CN"
         case "ko": return "ko-KR"
         default: return languageCode
-        }
-    }
-
-    /// Returns available voices for a language
-    func availableVoices(for languageCode: String) -> [AVSpeechSynthesisVoice] {
-        AVSpeechSynthesisVoice.speechVoices().filter {
-            $0.language.hasPrefix(languageCode)
         }
     }
 
@@ -322,7 +440,10 @@ final class AudioManager: NSObject, ObservableObject {
 
 extension AudioManager: AVAudioPlayerDelegate {
     nonisolated func audioPlayerDidFinishPlaying(_ player: AVAudioPlayer, successfully flag: Bool) {
+        let source = ObjectIdentifier(player)
         Task { @MainActor in
+            guard let current = audioPlayer, ObjectIdentifier(current) == source else { return }
+            audioPlayer = nil
             isPlaying = false
             playbackProgress = 0
             stopProgressTracking()
@@ -348,13 +469,18 @@ extension AudioManager: AVSpeechSynthesizerDelegate {
     }
 
     nonisolated func speechSynthesizer(_ synthesizer: AVSpeechSynthesizer, didCancel utterance: AVSpeechUtterance) {
-        finishSpeech(from: ObjectIdentifier(synthesizer))
+        finishSpeech(from: ObjectIdentifier(synthesizer), cancelled: true)
     }
 
     // A quick second tap can start another sound before a cancellation arrives.
-    private nonisolated func finishSpeech(from source: ObjectIdentifier) {
+    private nonisolated func finishSpeech(from source: ObjectIdentifier, cancelled: Bool = false) {
         Task { @MainActor in
             guard let current = speechSynthesizer, ObjectIdentifier(current) == source else { return }
+            if !cancelled, let index = activeSyllable, index + 1 < syllableCount {
+                activeSyllable = index + 1
+                return
+            }
+            activeSyllable = nil
             isPlaying = false
         }
     }
@@ -363,6 +489,7 @@ extension AudioManager: AVSpeechSynthesizerDelegate {
 // MARK: - Errors
 
 enum AudioManagerError: LocalizedError {
+    case cannotPlay
     case noBackwardsAudio
     case noAudioTrack
     case cannotCreateReader
@@ -370,6 +497,8 @@ enum AudioManagerError: LocalizedError {
 
     var errorDescription: String? {
         switch self {
+        case .cannotPlay:
+            return "Could not play this pronunciation."
         case .noBackwardsAudio:
             return "No backwards audio available for this pronunciation"
         case .noAudioTrack:

@@ -49,10 +49,9 @@ struct WordBrowseView: View {
                             Text(word.partOfSpeech)
                                 .font(.subheadline)
                                 .foregroundStyle(.secondary)
-                            Button("Listen", systemImage: "speaker.wave.2") {
-                                audioManager.speakText(word.spellingText, ipa: word.pronunciations.first?.ipaTranscription)
-                            }
-                            .buttonStyle(.bordered)
+                            PronunciationButtons(text: word.spellingText, ipa: word.pronunciations.first?.ipaTranscription)
+                                .buttonStyle(.bordered)
+                                .controlSize(.large)
                             NavigationLink("Word Details") {
                                 WordDetailView(word: word)
                             }

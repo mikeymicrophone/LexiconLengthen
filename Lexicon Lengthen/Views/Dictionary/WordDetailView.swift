@@ -27,22 +27,16 @@ struct WordDetailView: View {
     var body: some View {
         ScrollView {
             VStack(alignment: .leading, spacing: 22) {
-                HStack {
-                    VStack(alignment: .leading, spacing: 4) {
-                        Text(word.spellingText)
-                            .font(.system(.largeTitle, design: .rounded, weight: .bold))
-                        Text(word.partOfSpeech)
-                            .font(.headline)
-                            .foregroundStyle(.tint)
+                ViewThatFits(in: .horizontal) {
+                    HStack {
+                        wordHeading
+                        Spacer()
+                        wordPlayback.fixedSize(horizontal: true, vertical: false)
                     }
-                    Spacer()
-                    Button("Speak word", systemImage: "speaker.wave.2.fill") {
-                        audioManager.speakText(word.spellingText)
+                    VStack(alignment: .leading, spacing: 12) {
+                        wordHeading
+                        wordPlayback
                     }
-                    .labelStyle(.iconOnly)
-                    .buttonStyle(.bordered)
-                    .buttonBorderShape(.circle)
-                    .controlSize(.large)
                 }
                 if let etymology = word.etymology {
                     Text(etymology).font(.subheadline).foregroundStyle(.secondary)
@@ -114,6 +108,23 @@ struct WordDetailView: View {
                 errorMessage = "Apple Intelligence couldn’t suggest a definition. You can add your own meaning and example."
             }
         }
+    }
+
+    private var wordHeading: some View {
+        VStack(alignment: .leading, spacing: 4) {
+            Text(word.spellingText)
+                .font(.system(.largeTitle, design: .rounded, weight: .bold))
+            Text(word.partOfSpeech)
+                .font(.headline)
+                .foregroundStyle(.tint)
+        }
+    }
+
+    private var wordPlayback: some View {
+        PronunciationButtons(text: word.spellingText, ipa: word.pronunciations.first?.ipaTranscription, title: "Speak word")
+            .labelStyle(.iconOnly)
+            .buttonStyle(.bordered)
+            .controlSize(.large)
     }
 
     private var definitions: some View {

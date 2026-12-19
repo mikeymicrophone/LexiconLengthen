@@ -18,13 +18,9 @@ struct SpellingPracticeView: View {
         NavigationStack {
             ScrollView {
                 VStack(spacing: 20) {
-                    Button {
-                        audioManager.speakText(word.spellingText)
-                    } label: {
-                        Label("Play Word", systemImage: "speaker.wave.2.fill")
-                    }
-                    .buttonStyle(.borderedProminent)
-                    .controlSize(.large)
+                    PronunciationButtons(text: word.spellingText, ipa: word.pronunciations.first?.ipaTranscription, title: "Play Word")
+                        .buttonStyle(.borderedProminent)
+                        .controlSize(.large)
                     VStack(spacing: 4) {
                         Text("Spell the word you hear")
                             .font(.system(.title2, design: .rounded, weight: .bold))

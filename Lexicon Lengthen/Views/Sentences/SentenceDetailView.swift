@@ -69,7 +69,7 @@ struct SentenceDetailView: View {
                     if narrator.isNarrating {
                         narrator.stop()
                     } else {
-                        narrator.start(tokens: tokens, accent: audioManager.preferredAccent)
+                        narrator.start(tokens: tokens, voice: audioManager.voice())
                     }
                 } label: {
                     Label(
@@ -246,9 +246,9 @@ private final class SentenceWordNarrator: NSObject, ObservableObject, AVSpeechSy
         synthesizer.delegate = self
     }
 
-    func start(tokens: [String], accent: String?) {
+    func start(tokens: [String], voice: AVSpeechSynthesisVoice?) {
         stop()
-        voice = AVSpeechSynthesisVoice(language: accent ?? "en-US")
+        self.voice = voice
         queue = tokens.enumerated().compactMap { index, token in
             let cleaned = token.trimmingCharacters(in: CharacterSet.punctuationCharacters.union(.symbols))
             guard !cleaned.isEmpty else { return nil }
