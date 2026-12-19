@@ -97,23 +97,14 @@ struct SentenceBuilderView: View {
             .tint(.indigo)
             .accessibilityHint("Choose a sentence template")
 
-            Text(draft.preview)
-                .font(.system(.title, design: .rounded, weight: .bold))
-                .multilineTextAlignment(.center)
-                .accessibilityAddTraits(.isHeader)
-
             if draft.isComplete {
-                Button(audioManager.isPlaying ? "Stop" : "Narrate",
-                       systemImage: audioManager.isPlaying ? "stop.circle.fill" : "speaker.wave.2.fill") {
-                    if audioManager.isPlaying {
-                        audioManager.stopPlayback()
-                    } else {
-                        audioManager.speakText(draft.preview)
-                    }
-                }
-                .buttonStyle(.bordered)
-                .tint(.indigo)
+                SentencePlayback(text: draft.preview, isDraft: true)
             } else {
+                Text(draft.preview)
+                    .font(.system(.title, design: .rounded, weight: .bold))
+                    .multilineTextAlignment(.center)
+                    .accessibilityAddTraits(.isHeader)
+
                 ProgressView(value: Double(draft.words.compactMap { $0 }.count), total: Double(draft.words.count))
                     .tint(.teal)
                     .accessibilityLabel("Sentence progress")

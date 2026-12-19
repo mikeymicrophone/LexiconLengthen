@@ -31,11 +31,20 @@ extension KokoroSynthesizer {
             pronunciation = await PhoneticService.shared.lookup(text).first
         }
         try Task.checkCancellation()
-        guard let pronunciation,
-              let tokens = KokoroPhonemes.tokens(for: pronunciation),
-              let modelURL = Bundle.main.url(forResource: "kokoro", withExtension: "onnx"),
-              let voiceURL = Bundle.main.url(forResource: voice.rawValue, withExtension: "bin") else { return nil }
+        guard let pronunciation, let tokens = KokoroPhonemes.tokens(for: pronunciation) else { return nil }
+        return try render(tokens, voice: voice).waveData()
+    }
 
-        return try synthesize(tokens: tokens, speed: 1, modelURL: modelURL, voiceURL: voiceURL)
+    func syllables(_ reading: PhoneticBreakdown, voice: WordVoice, only index: Int? = nil) throws -> SpeechTrack? {
+        guard voice != .system, let phrase = KokoroPhonemes.sequence(for: reading, separateSyllables: true) else {
+            return nil
+        }
+        return try render(phrase.tokens, voice: voice).syllables(starts: phrase.syllableStarts, only: index)
+    }
+
+    func sentence(_ text: String, voice: WordVoice) async throws -> SpeechTrack? {
+        guard voice != .system, let phrase = await KokoroSentence.make(text) else { return nil }
+        let audio = try render(phrase.tokens, voice: voice)
+        return SpeechTrack(data: audio.waveData(), starts: phrase.wordStarts.map { audio.time(at: $0) })
     }
 }

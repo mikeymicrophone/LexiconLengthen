@@ -37,13 +37,13 @@ struct WordVoiceTests {
         let audio = AudioManager(defaults: defaults)
         #expect(audio.wordVoice == .heart)
         audio.speakWord("butterfly")
-        #expect(audio.preparingWord)
+        #expect(audio.preparing == .word(slow: false))
         audio.wordVoice = .michael
-        #expect(!audio.preparingWord && !audio.isPlaying)
+        #expect(audio.preparing == nil && !audio.isPlaying)
         #expect(AudioManager(defaults: defaults).wordVoice == .michael)
         audio.preferredAccent = "en-GB"
         audio.speakWord("butterfly", slow: true)
-        #expect(!audio.preparingWord)
+        #expect(audio.preparing == nil)
         audio.stopPlayback()
     }
 }

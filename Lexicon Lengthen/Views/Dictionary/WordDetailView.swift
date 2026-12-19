@@ -130,23 +130,23 @@ struct WordDetailView: View {
     private var definitions: some View {
         VStack(alignment: .leading, spacing: 10) {
             ForEach(word.definitions.sorted { $0.sortOrder < $1.sortOrder }) { definition in
-                HStack(alignment: .top) {
-                    VStack(alignment: .leading, spacing: 6) {
+                VStack(alignment: .leading, spacing: 4) {
+                    HStack {
                         Text(definition.definitionText).font(.title3)
-                        if let sentence = definition.exampleSentence {
+                        Spacer()
+                        speechButton("Speak definition", text: definition.definitionText)
+                    }
+                    if let sentence = definition.exampleSentence, !sentence.isEmpty {
+                        HStack {
                             Text(sentence).italic().foregroundStyle(.secondary)
-                        }
-                        if definition.register != "neutral" || definition.domain != nil {
-                            Text([definition.register, definition.domain].compactMap { $0 }.joined(separator: " · "))
-                                .font(.caption)
+                            Spacer()
+                            speechButton("Speak example sentence", text: sentence)
                         }
                     }
-                    Spacer()
-                    Button("Speak definition", systemImage: "speaker.wave.2") {
-                        audioManager.speakText(definition.definitionText)
+                    if definition.register != "neutral" || definition.domain != nil {
+                        Text([definition.register, definition.domain].compactMap { $0 }.joined(separator: " · "))
+                            .font(.caption)
                     }
-                    .labelStyle(.iconOnly)
-                    .frame(minWidth: 44, minHeight: 44)
                 }
             }
             if word.definitions.isEmpty {
@@ -168,6 +168,16 @@ struct WordDetailView: View {
             }
             .font(.subheadline.weight(.medium))
         }
+    }
+
+    private func speechButton(_ title: LocalizedStringKey, text: String) -> some View {
+        Button {
+            audioManager.speakSentence(text, highlightWords: false)
+        } label: {
+            SpeechLabel(title: title, image: "speaker.wave.2", request: .sentence(text))
+        }
+        .labelStyle(.iconOnly)
+        .frame(minWidth: 44, minHeight: 44)
     }
 
     @ViewBuilder private var savedPronunciations: some View {

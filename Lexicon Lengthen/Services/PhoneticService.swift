@@ -58,6 +58,7 @@ nonisolated struct PhoneticBreakdown: Hashable, Sendable {
 
     struct Syllable: Hashable {
         let ipa: String
+        let soundCount: Int
         let letters: String?
         let isStressed: Bool
     }
@@ -132,6 +133,7 @@ nonisolated struct PhoneticBreakdown: Hashable, Sendable {
         self.syllables = ranges.enumerated().map { index, range in
             Syllable(
                 ipa: sounds[range].map(\.ipa).joined(),
+                soundCount: range.count,
                 letters: labels?[index],
                 isStressed: range.contains { marks[$0] == "ˈ" }
             )

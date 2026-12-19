@@ -8,6 +8,17 @@ static NSError *inferenceError(const char *message) {
                           userInfo:@{NSLocalizedDescriptionKey: @(message)}];
 }
 
+@implementation SpeechOutput
+- (instancetype)initWithWaveform:(NSData *)waveform durations:(NSData *)durations {
+    self = [super init];
+    if (self) {
+        _waveform = waveform;
+        _durations = durations;
+    }
+    return self;
+}
+@end
+
 @implementation SpeechSession {
     std::optional<Ort::Env> _environment;
     std::optional<Ort::Session> _session;
@@ -30,7 +41,7 @@ static NSError *inferenceError(const char *message) {
     }
 }
 
-- (NSData *)samplesWithTokens:(NSData *)tokens style:(NSData *)style speed:(float)speed error:(NSError **)error {
+- (SpeechOutput *)samplesWithTokens:(NSData *)tokens style:(NSData *)style speed:(float)speed error:(NSError **)error {
     // Leave a zero token on either side of the phoneme sequence.
     std::array<int64_t, 512> ids{};
     std::array<float, 256> voice;
@@ -44,7 +55,7 @@ static NSError *inferenceError(const char *message) {
     int64_t length = tokens.length / sizeof(int64_t) + 2;
     const int64_t tokenShape[] = {1, length}, styleShape[] = {1, 256}, speedShape[] = {1};
     const char *inputNames[] = {"input_ids", "style", "speed"};
-    const char *outputNames[] = {"waveform"};
+    const char *outputNames[] = {"waveform", "durations"};
     try {
         auto memory = Ort::MemoryInfo::CreateCpu(OrtArenaAllocator, OrtMemTypeDefault);
         Ort::Value inputs[] = {
@@ -52,13 +63,20 @@ static NSError *inferenceError(const char *message) {
             Ort::Value::CreateTensor<float>(memory, voice.data(), voice.size(), styleShape, 2),
             Ort::Value::CreateTensor<float>(memory, &speed, 1, speedShape, 1)
         };
-        auto outputs = _session->Run(Ort::RunOptions{nullptr}, inputNames, inputs, 3, outputNames, 1);
+        auto outputs = _session->Run(Ort::RunOptions{nullptr}, inputNames, inputs, 3, outputNames, 2);
         auto info = outputs[0].GetTensorTypeAndShapeInfo();
         if (info.GetElementType() != ONNX_TENSOR_ELEMENT_DATA_TYPE_FLOAT || info.GetElementCount() == 0) {
             if (error) *error = inferenceError("Invalid Kokoro waveform.");
             return nil;
         }
-        return [NSData dataWithBytes:outputs[0].GetTensorData<float>() length:info.GetElementCount() * sizeof(float)];
+        auto timing = outputs[1].GetTensorTypeAndShapeInfo();
+        if (timing.GetElementType() != ONNX_TENSOR_ELEMENT_DATA_TYPE_FLOAT || timing.GetElementCount() != length) {
+            if (error) *error = inferenceError("Invalid Kokoro durations.");
+            return nil;
+        }
+        NSData *waveform = [NSData dataWithBytes:outputs[0].GetTensorData<float>() length:info.GetElementCount() * sizeof(float)];
+        NSData *durations = [NSData dataWithBytes:outputs[1].GetTensorData<float>() length:length * sizeof(float)];
+        return [[SpeechOutput alloc] initWithWaveform:waveform durations:durations];
     } catch (const std::exception &exception) {
         if (error) *error = inferenceError(exception.what());
         return nil;

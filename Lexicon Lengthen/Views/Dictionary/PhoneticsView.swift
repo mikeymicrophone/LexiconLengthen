@@ -101,9 +101,11 @@ struct PhoneticsView: View {
                 Text("\(reading.syllables.count) syllables")
                     .font(.subheadline.weight(.semibold))
                 Spacer()
-                Button("By syllable", systemImage: "play.fill") {
+                Button {
                     selectedSound = nil
-                    audio.speakSyllables(reading.syllables, languageCode: languageCode)
+                    audio.speakSyllables(reading, languageCode: languageCode)
+                } label: {
+                    SpeechLabel(title: "By syllable", image: "play.fill", request: .syllables(nil))
                 }
                 .font(.subheadline.weight(.medium))
                 .frame(minHeight: 44)
@@ -114,10 +116,10 @@ struct PhoneticsView: View {
                 ForEach(reading.syllables.indices, id: \.self) { index in
                     let syllable = reading.syllables[index]
                     let text = syllable.letters ?? syllable.ipa
-                    let playing = audio.activeSyllable == index
+                    let playing = audio.activeSegment == index || audio.preparing == .syllables(index)
                     Button {
                         selectedSound = nil
-                        audio.speakText(text, languageCode: languageCode, rate: AudioManager.slowRate, ipa: syllable.ipa)
+                        audio.speakSyllables(reading, only: index, languageCode: languageCode)
                     } label: {
                         Text(text)
                             .font(.system(.title3, design: .rounded))

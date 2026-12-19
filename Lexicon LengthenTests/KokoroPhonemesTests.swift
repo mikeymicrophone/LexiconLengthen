@@ -6,6 +6,9 @@ struct KokoroPhonemesTests {
         let butterfly = try #require(PhoneticBreakdown(word: "butterfly", ipa: "ˈbʌtɝˌflaɪ"))
         // bˈʌtəɹflˌI. — preserve both stress marks, with no padding inside the sequence.
         #expect(KokoroPhonemes.tokens(for: butterfly) == [44, 156, 138, 62, 83, 123, 48, 54, 157, 25, 4])
+        let separated = try #require(KokoroPhonemes.sequence(for: butterfly, separateSyllables: true))
+        #expect(separated.tokens == [44, 156, 138, 3, 16, 62, 83, 123, 3, 16, 48, 54, 157, 25, 4])
+        #expect(separated.syllableStarts == [0, 5, 10])
         let bird = try #require(PhoneticBreakdown(word: "bird", ipa: "/ˈbɝːd/"))
         #expect(KokoroPhonemes.tokens(for: bird) == [44, 156, 87, 123, 46, 4])
     }

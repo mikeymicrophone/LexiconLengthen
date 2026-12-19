@@ -7,8 +7,6 @@
 
 import SwiftUI
 import SwiftData
-import AVFoundation
-import Combine
 
 struct SentenceDetailView: View {
     @Environment(\.modelContext) private var modelContext
@@ -18,7 +16,6 @@ struct SentenceDetailView: View {
 
     let sentence: UserSentence
 
-    @StateObject private var narrator = SentenceWordNarrator()
     @State private var suggestions: [SuggestedWord] = []
     @State private var isLoadingSuggestions = false
     @State private var statusMessage: String?
@@ -36,49 +33,10 @@ struct SentenceDetailView: View {
         }
     }
 
-    private var tokens: [String] {
-        sentence.sentenceText
-            .split(whereSeparator: { $0.isWhitespace })
-            .map(String.init)
-    }
-
-    private var highlightedSentence: Text {
-        var result = AttributedString()
-        for (index, token) in tokens.enumerated() {
-            if index > 0 {
-                result.append(AttributedString(" "))
-            }
-            var piece = AttributedString(token)
-            if index == narrator.currentTokenIndex {
-                piece.font = .system(.title2, design: .rounded, weight: .bold)
-                piece.backgroundColor = .teal.opacity(0.25)
-            }
-            result.append(piece)
-        }
-        return Text(result)
-    }
-
     var body: some View {
         List {
             Section {
-                highlightedSentence
-                    .font(.system(.title2, design: .rounded, weight: .medium))
-                    .multilineTextAlignment(.leading)
-
-                Button {
-                    if narrator.isNarrating {
-                        narrator.stop()
-                    } else {
-                        narrator.start(tokens: tokens, voice: audioManager.voice())
-                    }
-                } label: {
-                    Label(
-                        narrator.isNarrating ? "Stop Narration" : "Narrate Words",
-                        systemImage: narrator.isNarrating ? "stop.circle.fill" : "speaker.wave.2.fill"
-                    )
-                }
-                .buttonStyle(.bordered)
-                .tint(.indigo)
+                SentencePlayback(text: sentence.sentenceText)
             }
 
             if !linkedWords.isEmpty {
@@ -152,7 +110,7 @@ struct SentenceDetailView: View {
         .navigationTitle("Sentence")
         .navigationBarTitleDisplayMode(.inline)
         .onDisappear {
-            narrator.stop()
+            audioManager.stopPlayback()
         }
     }
 
@@ -229,70 +187,5 @@ private struct SuggestedWord: Identifiable {
 
     var id: Word.ID {
         word.id
-    }
-}
-
-@MainActor
-private final class SentenceWordNarrator: NSObject, ObservableObject, AVSpeechSynthesizerDelegate {
-    @Published var isNarrating = false
-    @Published var currentTokenIndex: Int?
-
-    private let synthesizer = AVSpeechSynthesizer()
-    private var voice: AVSpeechSynthesisVoice?
-    private var queue: [(index: Int, token: String)] = []
-
-    override init() {
-        super.init()
-        synthesizer.delegate = self
-    }
-
-    func start(tokens: [String], voice: AVSpeechSynthesisVoice?) {
-        stop()
-        self.voice = voice
-        queue = tokens.enumerated().compactMap { index, token in
-            let cleaned = token.trimmingCharacters(in: CharacterSet.punctuationCharacters.union(.symbols))
-            guard !cleaned.isEmpty else { return nil }
-            return (index, cleaned)
-        }
-        guard !queue.isEmpty else { return }
-        isNarrating = true
-        speakNext()
-    }
-
-    func stop() {
-        synthesizer.stopSpeaking(at: .immediate)
-        queue.removeAll()
-        currentTokenIndex = nil
-        isNarrating = false
-    }
-
-    private func speakNext() {
-        guard !queue.isEmpty else {
-            isNarrating = false
-            currentTokenIndex = nil
-            return
-        }
-
-        let next = queue.removeFirst()
-        currentTokenIndex = next.index
-
-        let utterance = AVSpeechUtterance(string: next.token)
-        utterance.voice = voice
-        utterance.rate = AVSpeechUtteranceDefaultSpeechRate
-        utterance.postUtteranceDelay = 0.1
-        synthesizer.speak(utterance)
-    }
-
-    nonisolated func speechSynthesizer(_ synthesizer: AVSpeechSynthesizer, didFinish utterance: AVSpeechUtterance) {
-        Task { @MainActor in
-            speakNext()
-        }
-    }
-
-    nonisolated func speechSynthesizer(_ synthesizer: AVSpeechSynthesizer, didCancel utterance: AVSpeechUtterance) {
-        Task { @MainActor in
-            isNarrating = false
-            currentTokenIndex = nil
-        }
     }
 }

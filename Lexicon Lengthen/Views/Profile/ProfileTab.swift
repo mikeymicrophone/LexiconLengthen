@@ -130,10 +130,10 @@ struct ProfileTab: View {
         } footer: {
             VStack(alignment: .leading, spacing: 6) {
                 if audioManager.usesUSAccent {
-                    Text("Heart and Michael pronounce US English words on this device. Try “butterfly” at both speeds.")
-                    Text("The system voice reads definitions, sentences, syllables, and words without a phonetic entry.")
+                    Text("Heart and Michael read US English words, syllables, and sentences on this device.")
+                    Text("The system voice reads individual sounds and text the pronunciation dictionary can’t cover.")
                 } else {
-                    Text("The system voice reads words and definitions in your accent. The sound guide uses US English.")
+                    Text("The system voice reads words and sentences in your accent. The sound guide uses US English.")
                 }
                 if audioManager.selectedVoiceID == nil, let voice = audioManager.englishVoices.first {
                     Text("Automatic selects \(voice.label).")
@@ -151,7 +151,7 @@ struct ProfileTab: View {
             NavigationLink("AI voice credits") {
                 List {
                     Text("Heart and Michael use Kokoro by hexgrad, with the ONNX Community model and Microsoft ONNX Runtime.")
-                    if let url = URL(string: "https://huggingface.co/onnx-community/Kokoro-82M-v1.0-ONNX") {
+                    if let url = URL(string: "https://huggingface.co/onnx-community/Kokoro-82M-v1.0-ONNX-timestamped") {
                         Link("Kokoro 82M v1.0", destination: url)
                     }
                     license("Kokoro · Apache 2.0", file: "kokoro-license")

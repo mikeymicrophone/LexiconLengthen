@@ -13,10 +13,26 @@ nonisolated enum KokoroPhonemes {
     ]
 
     static func tokens(for reading: PhoneticBreakdown) -> [Int64]? {
+        sequence(for: reading)?.tokens
+    }
+
+    static let syllableBreak: [Int64] = [3, 16] // Comma and space
+
+    static func sequence(
+        for reading: PhoneticBreakdown, separateSyllables: Bool = false
+    ) -> (tokens: [Int64], syllableStarts: [Int])? {
         var remaining = reading.ipa[...]
         var stress: Int64?
         var result: [Int64] = []
+        var starts: [Int] = []
+        var syllableLength = 0
         for sound in reading.sounds {
+            if syllableLength == 0 {
+                if separateSyllables && !starts.isEmpty { result += syllableBreak }
+                starts.append(result.count)
+                syllableLength = reading.syllables[starts.count - 1].soundCount
+            }
+            syllableLength -= 1
             // CMU marks a syllable's onset. Kokoro expects stress just before its vowel.
             while let mark = remaining.first, mark == "ˈ" || mark == "ˌ" || mark == "." {
                 if mark != "." { stress = mark == "ˈ" ? 156 : 157 }
@@ -37,6 +53,6 @@ nonisolated enum KokoroPhonemes {
             if sound.kind == .vowel { stress = nil }
         }
         result.append(4) // A period gives isolated words a clean ending.
-        return result.count <= 510 ? result : nil
+        return result.count <= 510 ? (result, starts) : nil
     }
 }
