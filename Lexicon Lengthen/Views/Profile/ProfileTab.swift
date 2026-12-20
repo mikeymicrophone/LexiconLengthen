@@ -130,8 +130,8 @@ struct ProfileTab: View {
         } footer: {
             VStack(alignment: .leading, spacing: 6) {
                 if audioManager.usesUSAccent {
-                    Text("Heart and Michael read US English words, syllables, and sentences on this device.")
-                    Text("The system voice reads individual sounds and text the pronunciation dictionary can’t cover.")
+                    Text("Heart and Michael pronounce US English sounds, syllables, words, and sentences on this device.")
+                    Text("The system voice handles pronunciations the sound guide doesn’t cover.")
                 } else {
                     Text("The system voice reads words and sentences in your accent. The sound guide uses US English.")
                 }

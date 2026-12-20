@@ -43,9 +43,22 @@ nonisolated struct PhoneticBreakdown: Hashable, Sendable {
         let kind: Kind
         var letters: String?
 
-        var example: String? { Self.examples[ipa] }
+        // Saved IPA can spell the same US sound differently from the dictionary.
+        var dictionarySymbol: String {
+            switch ipa {
+            case "ɑ": "ɑː"
+            case "ɔː": "ɔ"
+            case "u": "uː"
+            case "ɚ": "ɝ"
+            case "ɡ": "g"
+            case "ɹ": "r"
+            default: ipa
+            }
+        }
 
-        private static let examples = [
+        var example: String? { Self.examples[dictionarySymbol] }
+
+        static let examples = [
             "ɑː": "car", "æ": "cat", "ʌ": "sun", "ɔ": "saw", "ɛ": "bed", "ɪ": "sit",
             "i": "happy", "iː": "tree", "ʊ": "book", "uː": "blue", "ə": "about", "ɝ": "butter",
             "ɝː": "bird", "eɪ": "rain", "oʊ": "boat", "aɪ": "kite", "aʊ": "cow", "ɔɪ": "toy",

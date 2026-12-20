@@ -9,7 +9,7 @@ struct PhoneticsView: View {
     @State private var readings: [PhoneticBreakdown]?
     @State private var selected: PhoneticBreakdown?
     @State private var isDictionaryReading = true
-    @State private var selectedSound: PhoneticBreakdown.Sound?
+    @State private var selectedSound: Int?
 
     private var languageCode: String { isDictionaryReading ? "en-US" : "en" }
 
@@ -155,8 +155,8 @@ struct PhoneticsView: View {
                 ForEach(reading.sounds.indices, id: \.self) { index in
                     let sound = reading.sounds[index]
                     Button {
-                        selectedSound = sound
-                        audio.speakText(sound.example ?? sound.ipa, languageCode: languageCode, rate: 0.32, ipa: sound.ipa)
+                        selectedSound = index
+                        audio.speakPhoneme(sound, languageCode: languageCode)
                     } label: {
                         VStack(spacing: 2) {
                             if let letters = sound.letters {
@@ -176,13 +176,19 @@ struct PhoneticsView: View {
                         .overlay(alignment: .bottom) {
                             Capsule().fill(sound.kind.color).frame(width: 18, height: 3)
                         }
+                        .overlay {
+                            if selectedSound == index {
+                                RoundedRectangle(cornerRadius: 10).stroke(sound.kind.color, lineWidth: 2)
+                            }
+                        }
                     }
                     .buttonStyle(.plain)
                     .accessibilityLabel("Sound \(index + 1), \(sound.description)")
+                    .accessibilityAddTraits(selectedSound == index ? .isSelected : [])
                 }
             }
-            if let selectedSound {
-                Text(selectedSound.description)
+            if let selectedSound, reading.sounds.indices.contains(selectedSound) {
+                Text(reading.sounds[selectedSound].description)
                     .font(.footnote)
                     .foregroundStyle(.secondary)
             } else {

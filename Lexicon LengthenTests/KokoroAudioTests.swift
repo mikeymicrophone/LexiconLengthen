@@ -5,6 +5,59 @@ import Testing
 
 @MainActor
 struct KokoroAudioTests {
+    @Test func bothVoicesCoverEverySoundInTheGuide() async throws {
+        for (symbol, word) in PhoneticBreakdown.Sound.examples {
+            let readings = await PhoneticService.shared.lookup(word)
+            let sound = try #require(readings.flatMap(\.sounds).first { $0.ipa == symbol })
+            let heart = try #require(try await WordVoice.heart.phoneme(sound))
+            let michael = try #require(try await WordVoice.michael.phoneme(sound))
+            #expect(heart.data != michael.data)
+            for clip in [heart, michael] {
+                let player = try AVAudioPlayer(data: clip.data)
+                #expect(player.format.sampleRate == 24_000)
+                #expect(player.numberOfChannels == 1)
+                #expect((0.1...0.65).contains(player.duration))
+                #expect(clip.data.dropFirst(44).contains { $0 != 0 })
+            }
+        }
+    }
+
+    @Test(.timeLimit(.minutes(1)))
+    func phonemePlaybackUsesTheChosenVoiceAndCancelsPriorSpeech() async throws {
+        let suite = UUID().uuidString
+        let defaults = try #require(UserDefaults(suiteName: suite))
+        defer { defaults.removePersistentDomain(forName: suite) }
+        let audio = AudioManager(defaults: defaults)
+        let reading = try #require(await PhoneticService.shared.lookup("butterfly").first)
+        for voice in [WordVoice.heart, .michael] {
+            audio.wordVoice = voice
+            audio.speakSyllables(reading, languageCode: "en-US")
+            audio.speakPhoneme(reading.sounds[0], languageCode: "en-US")
+            audio.speakPhoneme(reading.sounds[1], languageCode: "en-US")
+            #expect(audio.preparing == .phoneme)
+            _ = await audio.$preparing.values.first { $0 == nil }
+            #expect(audio.isPlaying && !audio.usingSystemSpeech)
+            #expect(audio.activeSegment == nil)
+            audio.stopPlayback()
+            #expect(!audio.isPlaying)
+        }
+        audio.wordVoice = .system
+        audio.speakPhoneme(reading.sounds[0], languageCode: "en-US")
+        #expect(audio.usingSystemSpeech)
+        audio.stopPlayback()
+    }
+
+    @Test func savedPhoneticVariantsUseEquivalentClipsOnly() async throws {
+        let aliases = ["ɡ": "g", "ɹ": "r", "ɚ": "ɝ", "ɑ": "ɑː", "ɔː": "ɔ", "u": "uː"]
+        for (alias, symbol) in aliases {
+            let reading = try #require(PhoneticBreakdown(word: "", ipa: alias + "ə"))
+            #expect(reading.sounds[0].dictionarySymbol == symbol)
+        }
+        let unsupported = try #require(PhoneticBreakdown(word: "go", ipa: "ɡəʊ"))
+        #expect(try await WordVoice.heart.phoneme(unsupported.sounds[1]) == nil)
+        #expect(try await WordVoice.system.phoneme(unsupported.sounds[0]) == nil)
+    }
+
     @Test(arguments: [WordVoice.heart, .michael])
     func syllableButtonsReplayTheSameAudioAsTheSequence(voice: WordVoice) async throws {
         let synth = KokoroSynthesizer.shared

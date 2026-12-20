@@ -49,7 +49,14 @@ final class Lexicon_LengthenUITests: XCTestCase {
         tap(app.buttons["Stop"])
         XCTAssertFalse(app.buttons["Stop"].exists)
         tap(syllable)
-        tap(app.buttons.matching(NSPredicate(format: "label BEGINSWITH 'Sound 1,'")).firstMatch)
+        let firstSound = app.buttons.matching(NSPredicate(format: "label BEGINSWITH 'Sound 1,'")).firstMatch
+        let lastSound = app.buttons.matching(NSPredicate(format: "label BEGINSWITH 'Sound 7,'")).firstMatch
+        tap(firstSound)
+        XCTAssertTrue(firstSound.isSelected)
+        tap(lastSound)
+        XCTAssertTrue(lastSound.isSelected)
+        XCTAssertFalse(firstSound.isSelected)
+        snapshot(app, name: "Phoneme")
         tap(app.buttons["Practice Spelling"])
         tap(app.buttons["Play Word"])
         let practice = app.scrollViews.containing(.button, identifier: "Play Word")

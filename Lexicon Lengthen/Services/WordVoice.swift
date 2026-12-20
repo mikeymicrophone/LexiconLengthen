@@ -14,6 +14,15 @@ nonisolated enum WordVoice: String, CaseIterable, Identifiable {
         case .system: "System voice"
         }
     }
+
+    // An isolated token can make Kokoro add a vowel or say a whole word.
+    // These short clips were cut from the same voices speaking in context.
+    @concurrent func phoneme(_ sound: PhoneticBreakdown.Sound) async throws -> SpeechTrack? {
+        guard self != .system,
+              let url = Bundle.main.url(forResource: "\(rawValue)-\(sound.dictionarySymbol)", withExtension: "wav")
+        else { return nil }
+        return try SpeechTrack(data: Data(contentsOf: url))
+    }
 }
 
 extension KokoroSynthesizer {

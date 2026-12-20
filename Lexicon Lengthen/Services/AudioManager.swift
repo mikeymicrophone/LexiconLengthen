@@ -15,6 +15,7 @@ final class AudioManager: NSObject, ObservableObject {
 
     enum SpeechRequest: Equatable {
         case word(slow: Bool)
+        case phoneme
         case syllables(Int?)
         case sentence(String)
     }
@@ -161,6 +162,14 @@ final class AudioManager: NSObject, ObservableObject {
             return data.map { SpeechTrack(data: $0) }
         } fallback: {
             self.speakText(text, languageCode: languageCode, rate: rate, ipa: notation)
+        }
+    }
+
+    func speakPhoneme(_ sound: PhoneticBreakdown.Sound, languageCode: String) {
+        narrate(.phoneme, languageCode: languageCode, slow: false) { voice in
+            try await voice.phoneme(sound)
+        } fallback: {
+            self.speakText(sound.example ?? sound.ipa, languageCode: languageCode, rate: 0.32, ipa: sound.ipa)
         }
     }
 
