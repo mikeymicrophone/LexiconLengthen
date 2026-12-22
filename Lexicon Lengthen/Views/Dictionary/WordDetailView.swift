@@ -174,7 +174,7 @@ struct WordDetailView: View {
         Button {
             audioManager.speakSentence(text, highlightWords: false)
         } label: {
-            SpeechLabel(title: title, image: "speaker.wave.2", request: .sentence(text))
+            Label(title, systemImage: "speaker.wave.2")
         }
         .labelStyle(.iconOnly)
         .frame(minWidth: 44, minHeight: 44)

@@ -105,7 +105,7 @@ struct PhoneticsView: View {
                     selectedSound = nil
                     audio.speakSyllables(reading, languageCode: languageCode)
                 } label: {
-                    SpeechLabel(title: "By syllable", image: "play.fill", request: .syllables(nil))
+                    Label("By syllable", systemImage: "play.fill")
                 }
                 .font(.subheadline.weight(.medium))
                 .frame(minHeight: 44)
@@ -116,7 +116,7 @@ struct PhoneticsView: View {
                 ForEach(reading.syllables.indices, id: \.self) { index in
                     let syllable = reading.syllables[index]
                     let text = syllable.letters ?? syllable.ipa
-                    let playing = audio.activeSegment == index || audio.preparing == .syllables(index)
+                    let playing = audio.activeSegment == index
                     Button {
                         selectedSound = nil
                         audio.speakSyllables(reading, only: index, languageCode: languageCode)

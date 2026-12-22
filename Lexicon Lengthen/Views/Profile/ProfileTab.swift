@@ -129,12 +129,7 @@ struct ProfileTab: View {
             Text("Speech")
         } footer: {
             VStack(alignment: .leading, spacing: 6) {
-                if audioManager.usesUSAccent {
-                    Text("Heart and Michael pronounce US English sounds, syllables, words, and sentences on this device.")
-                    Text("The system voice handles pronunciations the sound guide doesn’t cover.")
-                } else {
-                    Text("The system voice reads words and sentences in your accent. The sound guide uses US English.")
-                }
+                Text("The system voice reads words, syllables, and sentences. The sound guide uses US English.")
                 if audioManager.selectedVoiceID == nil, let voice = audioManager.englishVoices.first {
                     Text("Automatic selects \(voice.label).")
                 }
@@ -148,17 +143,12 @@ struct ProfileTab: View {
                 .navigationTitle("Dictionary credits")
                 .navigationBarTitleDisplayMode(.inline)
             }
-            NavigationLink("AI voice credits") {
+            NavigationLink("Sound clip credits") {
                 List {
-                    Text("Heart and Michael use Kokoro by hexgrad, with the ONNX Community model and Microsoft ONNX Runtime.")
-                    if let url = URL(string: "https://huggingface.co/onnx-community/Kokoro-82M-v1.0-ONNX-timestamped") {
-                        Link("Kokoro 82M v1.0", destination: url)
-                    }
+                    Text("Individual sounds were recorded from the Heart and Michael voices using Kokoro by hexgrad.")
                     license("Kokoro · Apache 2.0", file: "kokoro-license")
-                    license("ONNX Runtime", file: "onnxruntime-license")
-                    license("Third-party notices", file: "onnxruntime-third-party-notices")
                 }
-                .navigationTitle("AI voice credits")
+                .navigationTitle("Sound clip credits")
             }
         }
     }

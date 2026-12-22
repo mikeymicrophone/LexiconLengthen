@@ -13,13 +13,6 @@ import Combine
 @MainActor
 final class AudioManager: NSObject, ObservableObject {
 
-    enum SpeechRequest: Equatable {
-        case word(slow: Bool)
-        case phoneme
-        case syllables(Int?)
-        case sentence(String)
-    }
-
     // MARK: - Published Properties
 
     @Published var isPlaying = false
@@ -28,7 +21,6 @@ final class AudioManager: NSObject, ObservableObject {
     @Published var recordingDuration: TimeInterval = 0
     @Published var preferredAccent: String?
     @Published private(set) var activeSegment: Int?
-    @Published private(set) var preparing: SpeechRequest?
     @Published var wordVoice: WordVoice {
         didSet {
             stopPlayback()
@@ -44,9 +36,7 @@ final class AudioManager: NSObject, ObservableObject {
     private var audioRecorder: AVAudioRecorder?
     private var speechSynthesizer: AVSpeechSynthesizer?
     private var syllableCount = 0
-    private var segmentStarts: [TimeInterval] = []
     private var systemWordStarts: [Int] = []
-    private var synthesis: Task<Void, Never>?
     private var progressTimer: Timer?
     private let defaults: UserDefaults
     private static let voicesKey = "selectedSpeechVoices"
@@ -113,15 +103,11 @@ final class AudioManager: NSObject, ObservableObject {
 
     /// Stops current playback
     func stopPlayback() {
-        synthesis?.cancel()
-        synthesis = nil
-        preparing = nil
         audioPlayer?.stop()
         audioPlayer = nil
         speechSynthesizer?.stopSpeaking(at: .immediate)
         speechSynthesizer = nil
         activeSegment = nil
-        segmentStarts = []
         systemWordStarts = []
         isPlaying = false
         playbackProgress = 0
@@ -157,97 +143,41 @@ final class AudioManager: NSObject, ObservableObject {
     ) {
         let rate = slow ? Self.slowRate : AVSpeechUtteranceDefaultSpeechRate
         let notation = reading?.speechIPA ?? ipa
-        narrate(.word(slow: slow), languageCode: languageCode, slow: slow) { voice in
-            let data = try await KokoroSynthesizer.shared.pronunciation(text, voice: voice, ipa: ipa, reading: reading)
-            return data.map { SpeechTrack(data: $0) }
-        } fallback: {
-            self.speakText(text, languageCode: languageCode, rate: rate, ipa: notation)
-        }
+        speakText(text, languageCode: languageCode, rate: rate, ipa: notation)
     }
 
     func speakPhoneme(_ sound: PhoneticBreakdown.Sound, languageCode: String) {
-        narrate(.phoneme, languageCode: languageCode, slow: false) { voice in
-            try await voice.phoneme(sound)
-        } fallback: {
-            self.speakText(sound.example ?? sound.ipa, languageCode: languageCode, rate: 0.32, ipa: sound.ipa)
+        // Isolated sounds can acquire extra vowels in synthesized speech.
+        if localeCode(for: languageCode) == "en-US", let url = wordVoice.clip(for: sound) {
+            do {
+                try play(url: url)
+                return
+            } catch {
+                // A missing or unreadable clip can still be spoken using IPA.
+            }
         }
+        speakText(sound.example ?? sound.ipa, languageCode: languageCode, rate: 0.32, ipa: sound.ipa)
     }
 
     func speakSyllables(_ reading: PhoneticBreakdown, only index: Int? = nil, languageCode: String) {
-        narrate(.syllables(index), languageCode: languageCode, slow: true) { voice in
-            try await KokoroSynthesizer.shared.syllables(reading, voice: voice, only: index)
-        } fallback: {
-            let syllables = index.map { [reading.syllables[$0]] } ?? reading.syllables
-            let parts = syllables.map { syllable in
-                self.utterance(syllable.letters ?? syllable.ipa, languageCode: languageCode,
-                               rate: Self.slowRate, ipa: syllable.ipa)
-            }
-            for part in parts.dropLast() { part.postUtteranceDelay = 0.22 }
-            self.speak(parts)
-            self.activeSegment = index ?? 0
+        if let index, !reading.syllables.indices.contains(index) { return }
+        let syllables = index.map { [reading.syllables[$0]] } ?? reading.syllables
+        guard !syllables.isEmpty else { return }
+        let parts = syllables.map { syllable in
+            utterance(syllable.letters ?? syllable.ipa, languageCode: languageCode,
+                      rate: Self.slowRate, ipa: syllable.ipa)
         }
+        for part in parts.dropLast() { part.postUtteranceDelay = 0.22 }
+        speak(parts)
+        activeSegment = index ?? 0
     }
 
     func speakSentence(_ text: String, slow: Bool = false, highlightWords: Bool = true) {
-        narrate(.sentence(text), languageCode: "en", slow: slow) { voice in
-            guard var track = try await KokoroSynthesizer.shared.sentence(text, voice: voice) else { return nil }
-            if !highlightWords { track.starts = [] }
-            return track
-        } fallback: {
-            self.speakText(text, rate: slow ? Self.slowRate : AVSpeechUtteranceDefaultSpeechRate)
-            guard highlightWords else { return }
-            self.systemWordStarts = text.split(whereSeparator: \.isWhitespace).map {
-                $0.startIndex.utf16Offset(in: text)
-            }
+        speakText(text, rate: slow ? Self.slowRate : AVSpeechUtteranceDefaultSpeechRate)
+        guard highlightWords else { return }
+        systemWordStarts = text.split(whereSeparator: \.isWhitespace).map {
+            $0.startIndex.utf16Offset(in: text)
         }
-    }
-
-    private func narrate(
-        _ request: SpeechRequest, languageCode: String, slow: Bool,
-        render: @escaping (WordVoice) async throws -> SpeechTrack?, fallback: @escaping () -> Void
-    ) {
-        guard localeCode(for: languageCode) == "en-US", wordVoice != .system else {
-            fallback()
-            return
-        }
-
-        stopPlayback()
-        let voice = wordVoice
-        isPlaying = true
-        preparing = request
-        synthesis = Task {
-            do {
-                guard let track = try await render(voice) else { throw AudioManagerError.cannotPlay }
-                try Task.checkCancellation()
-                let player = try await Self.preparePlayer(track.data, slow: slow)
-                try Task.checkCancellation()
-                try startPlayer(player)
-                segmentStarts = track.starts
-                if case let .syllables(index) = request {
-                    activeSegment = index ?? 0
-                } else if !segmentStarts.isEmpty {
-                    activeSegment = 0
-                }
-                if segmentStarts.count > 1 { startProgressTracking() }
-                preparing = nil
-                synthesis = nil
-            } catch {
-                guard !Task.isCancelled else { return }
-                fallback()
-            }
-        }
-    }
-
-    // Preparing a player can activate the audio session synchronously.
-    @concurrent private static func preparePlayer(_ data: Data, slow: Bool) async throws -> sending AVAudioPlayer {
-        let player = try AVAudioPlayer(data: data)
-        if slow {
-            // Slowing the recording preserves pitch and avoids extra sounds from slower synthesis.
-            player.enableRate = true
-            player.rate = 0.75
-        }
-        guard player.prepareToPlay() else { throw AudioManagerError.cannotPlay }
-        return player
     }
 
     func monitorVoices() async {
@@ -391,17 +321,10 @@ final class AudioManager: NSObject, ObservableObject {
     // MARK: - Progress Tracking
 
     private func startProgressTracking() {
-        let interval = segmentStarts.isEmpty ? 0.1 : 0.03
-        progressTimer = Timer.scheduledTimer(withTimeInterval: interval, repeats: true) { [weak self] _ in
+        progressTimer = Timer.scheduledTimer(withTimeInterval: 0.1, repeats: true) { [weak self] _ in
             Task { @MainActor [weak self] in
                 guard let self, let player = self.audioPlayer else { return }
-                let time = player.currentTime
-                if segmentStarts.isEmpty {
-                    playbackProgress = time / player.duration
-                } else if segmentStarts.count > 1, let index = segmentStarts.lastIndex(where: { $0 <= time }),
-                          activeSegment != index {
-                    activeSegment = index
-                }
+                playbackProgress = player.currentTime / player.duration
             }
         }
     }

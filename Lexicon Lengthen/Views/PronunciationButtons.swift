@@ -18,12 +18,12 @@ struct PronunciationButtons: View {
         Button {
             audio.speakWord(text, ipa: ipa)
         } label: {
-            SpeechLabel(title: title, image: "speaker.wave.2.fill", request: .word(slow: false))
+            Label(title, systemImage: "speaker.wave.2.fill")
         }
         Button {
             audio.speakWord(text, slow: true, ipa: ipa)
         } label: {
-            SpeechLabel(title: "Slow", image: "tortoise.fill", request: .word(slow: true))
+            Label("Slow", systemImage: "tortoise.fill")
         }
         .labelStyle(.titleAndIcon)
         .buttonStyle(.bordered)
@@ -31,31 +31,11 @@ struct PronunciationButtons: View {
     }
 }
 
-struct SpeechLabel: View {
-    let title: LocalizedStringKey
-    let image: String
-    let request: AudioManager.SpeechRequest
-
-    @EnvironmentObject private var audio: AudioManager
-
-    var body: some View {
-        Label {
-            Text(title)
-        } icon: {
-            if audio.preparing == request {
-                ProgressView().controlSize(.small)
-            } else {
-                Image(systemName: image)
-            }
-        }
-    }
-}
-
 struct WordVoicePicker: View {
     @EnvironmentObject private var audio: AudioManager
 
     var body: some View {
-        Picker("Reading voice", selection: $audio.wordVoice) {
+        Picker("Individual sounds", selection: $audio.wordVoice) {
             ForEach(WordVoice.allCases) { voice in
                 Text(voice.name).tag(voice)
             }

@@ -32,18 +32,6 @@ struct SentencePlayback: View {
             }
             .buttonStyle(.bordered)
             .tint(.indigo)
-
-            if audio.usesUSAccent {
-                WordVoicePicker()
-                    .pickerStyle(.menu)
-                    .labelsHidden()
-                    .font(.subheadline)
-                if audio.usingSystemSpeech && audio.wordVoice != .system {
-                    Text("Using the system voice for this sentence.")
-                        .font(.footnote)
-                        .foregroundStyle(.secondary)
-                }
-            }
         }
     }
 
@@ -51,9 +39,6 @@ struct SentencePlayback: View {
         if audio.isPlaying {
             Button(isDraft ? "Stop" : "Stop Narration", systemImage: "stop.circle.fill") {
                 audio.stopPlayback()
-            }
-            if audio.preparing == .sentence(text) {
-                ProgressView().accessibilityLabel("Preparing narration")
             }
         } else {
             Button(isDraft ? "Narrate" : "Narrate Words", systemImage: "speaker.wave.2.fill") {
